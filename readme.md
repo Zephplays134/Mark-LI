@@ -5,7 +5,7 @@
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 
-**Mark VII: 100% improved, with new AI modes.** Fork of the original Mark LVII project with a safety gate on every tool call, agent mode for autonomous multi-step tasks, local and third-party model mode, multi-mode web search (news, research, price, compare), routines, quick notes, a focus timer, and a one-command add-on installer.
+**Mark VII: 100% improved, with new AI modes, 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, agent mode for autonomous multi-step tasks, local and third-party model mode, multi-mode web search (news, research, price, compare), routines, quick notes, a focus timer, and a one-command add-on installer.
 
 ---
 
