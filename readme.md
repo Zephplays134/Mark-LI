@@ -1,11 +1,11 @@
-# ⚙️ MARK VII (7)
+# ⚙️ MARK VII 100
 ### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 
-**Mark VII: 100% improved, with new AI modes, 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, agent mode for autonomous multi-step tasks, local and third-party model mode, multi-mode web search (news, research, price, compare), routines, quick notes, a focus timer, and a one-command add-on installer.
+**MarkVII 100: 100% improved, with new AI modes and the Safety Mark 58 layer — 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, five AI modes (voice, agent, research, local and third-party models, multi-mode web search), the Safety Mark 58 risk-tier and audit-log layer, routines, quick notes, a focus timer, and a one-command add-on installer.
 
 ---
 
@@ -32,6 +32,41 @@ routine at a glance.
 
 **Nothing new is installed.** The task engine, the research pipeline and the
 routines use only what the app already had.
+
+---
+
+## 🧠 The MarkVII 100 AI modes
+
+Five ways to put the assistant to work, all living in the one install and the
+one set of tools. The registry that names them is `core/ai_modes.py`, and the
+HUD prints it in the log at startup.
+
+| Mode | What it is | Where it lives |
+|---|---|---|
+| 🎙️ Voice | The original live session: native audio in, native audio out, screen and camera in context | `core/gemini.py`, `providers/engine_pipeline.py` |
+| 🤖 Agent | Autonomous multi-step work on a time budget, announced by voice and interruptible mid-run | `core/tasks/agents.py`, `agents/*.md` |
+| 🔬 Research | The quote-checking pipeline: plan → investigate → review → write → verify | `core/tasks/research.py` |
+| 🏠 Local | Whisper, Ollama, LM Studio, llama.cpp, vLLM, or any OpenAI-protocol API — nothing leaves the machine | `providers/` |
+| 🌐 Web search | Four search modes in one tool: news, research, price, compare | `actions/web_search.py` |
+
+---
+
+## 🛡️ Safety Mark 58
+
+Every call that needs one now passes a risk assessment before anything happens:
+
+| Tier | What lands here | What the layer does |
+|---|---|---|
+| INFO | Reading, searching, opening an app | Logged, runs |
+| GUARDED | Anything that changes state | Logged, undo stays available |
+| LOCKED | Shutdown, restart, deletes, network off and the like | Held at the confirmation gate with a wider window |
+
+Irreversible calls still go through the on-screen confirmation gate — the same
+gate the model cannot forge — and every verdict is appended to
+`data/safety_audit.jsonl`, one JSON line per call, so you can read back exactly
+what was asked for and what was decided. The implementation is
+`core/safety_mark_58.py`; it wraps the gate instead of replacing it, so with
+the file absent the app behaves exactly as it did before.
 
 ---
 
@@ -787,6 +822,7 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 
 | Mark | Focus |
 |---|---|
+| **VII 100** (now) | The MarkVII 100 AI modes, named in one registry · Safety Mark 58: risk tiers on every call and an on-disk audit log |
 | **XLIX** | Auto-start · clipboard intelligence · assistant customization |
 | **L** | Session memory · background monitoring · proactive 2.0 · instant vision |
 | **LI** | Plugin system · affective dialog · proactive audio · unlimited sessions |
@@ -804,8 +840,8 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/FatihMakes/Mark-LVII.git
-cd Mark-LVII
+git clone https://github.com/Zephplays134/Mark-LI.git
+cd Mark-LI
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
@@ -1019,7 +1055,7 @@ Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licens
 ## 👤 Connect with the Creator
 
 Engineered by a developer building a real-world JARVIS-style assistant.
-⭐ **Star the repository to support the journey to Mark 100.**
+⭐ **Star the repository — MarkVII 100 is here, and the next Mark is already on the roadmap.**
 
 | Platform | Link |
 | --- | --- |

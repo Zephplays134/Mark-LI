@@ -2708,6 +2708,20 @@ class JarvisLive:
         )
         set_trim_notifier(self.ui.write_log)
 
+        # ── MarkVII 100: the AI-modes banner and the Safety Mark 58 layer ──
+        # Both are additive by design: if either module is missing, the app
+        # runs exactly as it did before.
+        try:
+            from core import ai_modes
+            self.ui.write_log(f"SYS: {ai_modes.summary()}")
+        except Exception as _e:
+            print(f"[ai-modes] not shown: {type(_e).__name__}")
+        try:
+            from core import safety_mark_58 as _safety58
+            _safety58.install(confirm_gate, log=self.ui.write_log)
+        except Exception as _e:
+            print(f"[safety-58] not installed: {type(_e).__name__}")
+
         # Tell the device picker the exact rates the streams open at, from the
         # constants that actually open them — so it can never list a device that
         # cannot be opened at them.
