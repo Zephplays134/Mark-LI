@@ -5,7 +5,7 @@
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 
-**MarkVII 100: 100% improved, with new AI modes and the Safety Mark 58 layer — 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, five AI modes (voice, agent, research, local and third-party models, multi-mode web search), the Safety Mark 58 risk-tier and audit-log layer (with a bypass switch), routines, quick notes, a focus timer, and a one-command add-on installer.
+**MarkVII 100: 100% improved, with new AI modes and the Safety Mark 58 layer — 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, six AI modes (voice, agent, research, local and third-party models, multi-mode web search, and a built-in coder), the Safety Mark 58 risk-tier and audit-log layer (with a bypass switch), routines, quick notes, a focus timer, and a one-command add-on installer.
 
 ---
 
@@ -37,7 +37,7 @@ routines use only what the app already had.
 
 ## 🧠 The MarkVII 100 AI modes
 
-Five ways to put the assistant to work, all living in the one install and the
+Six ways to put the assistant to work, all living in the one install and the
 one set of tools. The registry that names them is `core/ai_modes.py`, and the
 HUD prints it in the log at startup.
 
@@ -48,6 +48,7 @@ HUD prints it in the log at startup.
 | 🔬 Research | The quote-checking pipeline: plan → investigate → review → write → verify | `core/tasks/research.py` |
 | 🏠 Local | Whisper, Ollama, LM Studio, llama.cpp, vLLM, or any OpenAI-protocol API — nothing leaves the machine | `providers/` |
 | 🌐 Web search | Four search modes in one tool: news, research, price, compare | `actions/web_search.py` |
+| 💻 Coder | The built-in coding agent: builds and fixes whole projects from one request, retrying a broken build instead of giving up, with the work landing in `Desktop/JarvisProjects` | `actions/dev_agent.py`, `actions/code_helper.py` |
 
 ---
 

@@ -47,6 +47,11 @@ MODES: tuple[AIMode, ...] = (
         "Four search modes in one tool: news, research, price, compare.",
         "actions/web_search.py",
     ),
+    AIMode(
+        "coder", "Coder mode",
+        "The built-in coding agent: builds, runs and fixes whole projects from one request.",
+        "actions/dev_agent.py, actions/code_helper.py",
+    ),
 )
 
 
