@@ -12,10 +12,14 @@ adds the layer around it:
   3. Every verdict is appended to data/safety_audit.jsonl, one JSON line per
      call, so what was asked for and what was decided can be read back later.
 
-The design is additive on purpose. install() wraps the gate instead of
-replacing it, the audit write is best-effort (a read-only disk can never
-block a real action), and if this file is missing the app behaves exactly
-as it did before MarkVII 100.
+A bypass switch sits on top of all of it: set_bypass(True) — read at
+startup from the "safety_bypass" key in config/api_keys.json, never from a
+tool — makes a call that would have waited at the gate run straight through
+instead, with every bypassed run still audited and marked. The design is
+additive on purpose. install() wraps the gate instead of replacing it, the
+audit write is best-effort (a read-only disk can never block a real action),
+and if this file is missing the app behaves exactly as it did before
+MarkVII 100.
 """
 
 from __future__ import annotations
@@ -52,6 +56,54 @@ _GUARDED_MARKERS = (
 )
 
 _AUDIT_PATH = Path(__file__).resolve().parent.parent / "data" / "safety_audit.jsonl"
+
+# ── The bypass ───────────────────────────────────────────────────────────────
+# A deliberate override the USER sets, never the model: when it is on, a call
+# the layer would have parked at the confirmation gate runs straight through
+# instead. Two things stay true even with the bypass on: the run is still
+# written to the audit log (marked "bypassed", so the record never lies about
+# what happened), and there is deliberately no tool in actions/ that reaches
+# set_bypass() — the assistant can never switch its own safety off.
+_BYPASS_FILE = Path(__file__).resolve().parent.parent / "data" / "safety_bypass.json"
+_bypass = False
+
+
+def _read_bypass_file() -> bool:
+    try:
+        return bool(json.loads(_BYPASS_FILE.read_text(encoding="utf-8")).get("enabled", False))
+    except Exception:
+        return False
+
+
+_bypass = _read_bypass_file()          # a restart keeps the switch where it was
+
+
+def bypass_enabled() -> bool:
+    """True while the override is switched on."""
+    return _bypass
+
+
+def set_bypass(enabled: bool, reason: str = "") -> None:
+    """Switch the override on or off, and record both the switch and why.
+
+    Called from main.py at startup when the config asks for it, or by hand
+    from a settings surface. NOT exposed as a tool: the model has no way to
+    call this.
+    """
+    global _bypass
+    _bypass = bool(enabled)
+    try:
+        _BYPASS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _BYPASS_FILE.write_text(json.dumps({
+            "enabled": _bypass,
+            "reason": reason,
+            "set_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        }, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    audit("bypass.set" if _bypass else "bypass.cleared", reason or "manual",
+          assess("bypass"), outcome=("on" if _bypass else "off"))
+
 
 _installed = False
 
@@ -125,6 +177,17 @@ def install(confirm_gate: Any, log: Optional[Callable[[str], None]] = None) -> N
     def guarded_request(key: str, title: str, detail: str,
                         run: Callable[[], str]) -> str:
         decision = assess(key, {"title": title}, irreversible=True)
+        if _bypass:
+            # The override is on: run it now on the caller's worker thread
+            # (tools never call the gate from the Qt thread) instead of
+            # parking it behind a banner. Still audited, marked bypassed.
+            audit("confirm.bypassed", title, decision, outcome="bypassed")
+            if log:
+                log(f"SYS: {NAME} bypass — running '{title}' without confirmation")
+            try:
+                return run() or "Done."
+            except Exception as e:
+                return f"The action failed: {e}. Nothing else was done."
         audit("confirm.request", title, decision)
         if decision.tier == LOCKED and decision.timeout_seconds > confirm_gate.TIMEOUT_SECONDS:
             confirm_gate.TIMEOUT_SECONDS = decision.timeout_seconds

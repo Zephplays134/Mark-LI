@@ -2719,6 +2719,15 @@ class JarvisLive:
         try:
             from core import safety_mark_58 as _safety58
             _safety58.install(confirm_gate, log=self.ui.write_log)
+            try:
+                from memory.config_manager import get_safety_bypass
+                if get_safety_bypass():
+                    _safety58.set_bypass(True, reason="safety_bypass in config/api_keys.json")
+                    self.ui.write_log(
+                        "SYS: Safety Mark 58 bypass is ON from config — "
+                        "irreversible actions run without the confirmation gate")
+            except Exception as _e:
+                print(f"[safety-58] bypass read failed: {type(_e).__name__}")
         except Exception as _e:
             print(f"[safety-58] not installed: {type(_e).__name__}")
 

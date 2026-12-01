@@ -179,6 +179,22 @@ def save_wake_word_enabled(enabled: bool) -> None:
     _write_config(data)
 
 
+def get_safety_bypass() -> bool:
+    """Whether the Safety Mark 58 confirmation bypass is switched on (off by
+    default). With it on, calls the safety layer would park at the gate run
+    straight through — every one still written to the audit log, marked
+    bypassed. This is the user's switch: nothing in actions/ can call it."""
+    return bool(load_api_keys().get("safety_bypass", False))
+
+
+@_locked
+def save_safety_bypass(enabled: bool) -> None:
+    ensure_config_dir()
+    data = _read_for_write()
+    data["safety_bypass"] = bool(enabled)
+    _write_config(data)
+
+
 def get_push_to_talk_enabled() -> bool:
     """Hold-a-key-to-speak. When on, the mic is closed unless the chord is held."""
     return load_api_keys().get("push_to_talk_enabled", False)

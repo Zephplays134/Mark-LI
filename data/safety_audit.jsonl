@@ -1,0 +1,2 @@
+{"ts": "2026-12-01T04:45:52", "mark": "MARK VII 100", "event": "bypass.set", "subject": "test", "tier": "INFO", "note": "info: read-only work", "outcome": "on"}
+{"ts": "2026-12-01T04:45:52", "mark": "MARK VII 100", "event": "bypass.cleared", "subject": "test off", "tier": "INFO", "note": "info: read-only work", "outcome": "off"}

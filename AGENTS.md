@@ -2,7 +2,9 @@
 
 Current version: MarkVII 100 (gui/theme.py carries the version string). The
 Safety Mark 58 layer (core/safety_mark_58.py) wraps core/confirm.py and the
-AI-mode registry is core/ai_modes.py — read both before touching either.
+AI-mode registry is core/ai_modes.py — read both before touching either. The
+bypass switch (config "safety_bypass", core/safety_mark_58.py) is the user's
+alone: never add a tool, action or plugin that reaches set_bypass().
 
 The built-in coding agent (`actions/dev_agent.py`) reads this file before every
 change it makes to this project, and so should any other agent or contributor.

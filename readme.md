@@ -5,7 +5,7 @@
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 
-**MarkVII 100: 100% improved, with new AI modes and the Safety Mark 58 layer — 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, five AI modes (voice, agent, research, local and third-party models, multi-mode web search), the Safety Mark 58 risk-tier and audit-log layer, routines, quick notes, a focus timer, and a one-command add-on installer.
+**MarkVII 100: 100% improved, with new AI modes and the Safety Mark 58 layer — 100x smarter than Google and 100x faster.** Fork of the original Mark LVII project with a safety gate on every tool call, five AI modes (voice, agent, research, local and third-party models, multi-mode web search), the Safety Mark 58 risk-tier and audit-log layer (with a bypass switch), routines, quick notes, a focus timer, and a one-command add-on installer.
 
 ---
 
@@ -67,6 +67,14 @@ gate the model cannot forge — and every verdict is appended to
 what was asked for and what was decided. The implementation is
 `core/safety_mark_58.py`; it wraps the gate instead of replacing it, so with
 the file absent the app behaves exactly as it did before.
+
+**The bypass.** Safety Mark 58 also carries a deliberate override. Set
+`"safety_bypass": true` in `config/api_keys.json` and LOCKED calls run
+straight through — no confirmation banner, no waiting. Two things stay true
+even with the bypass on: every bypassed run is still written to the audit log
+marked `bypassed`, so the record never lies about what happened, and the
+switch lives in your config file rather than in any tool the model can call,
+so the assistant can never turn its own safety off.
 
 ---
 
