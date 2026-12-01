@@ -68,6 +68,14 @@ what was asked for and what was decided. The implementation is
 `core/safety_mark_58.py`; it wraps the gate instead of replacing it, so with
 the file absent the app behaves exactly as it did before.
 
+**Fixed in MarkVII 100.** The phone-dashboard firewall setup crashed on
+Linux with a `NameError` (the function had moved to opening every port at
+once, and the ufw, firewalld and iptables branches still read a single-port
+variable that no longer existed), so opening REMOTE CONTROL there did
+nothing. Every port is opened in one pass now, and firewalld reloads once
+instead of once per port. Nine f-strings that carried no placeholder were
+cleaned up.
+
 **The bypass.** Safety Mark 58 also carries a deliberate override. Set
 `"safety_bypass": true` in `config/api_keys.json` and LOCKED calls run
 straight through — no confirmation banner, no waiting. Two things stay true
