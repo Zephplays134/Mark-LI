@@ -1267,7 +1267,7 @@ class TaskRow(QWidget):
         if not p.isActive() or not t:
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        W, H = self.width(), self.height()
+        W = self.width()
         col = qcol(getattr(C, self._COLOURS.get(t["status"], "PRI")))
         if self.underMouse():
             p.fillRect(self.rect(), blend(C.PRI, 0.08))

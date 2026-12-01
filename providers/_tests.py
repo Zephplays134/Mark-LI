@@ -597,7 +597,7 @@ def test_voice_folder_is_writable():
         probe.write_text("", encoding="utf-8")
         probe.unlink()
         ok = True
-    except Exception as e:
+    except Exception:
         ok = False
     check(f"the voice folder can be written to ({d})", ok)
     check("a read-only install falls back to a per-user folder",
@@ -974,7 +974,7 @@ def test_panel_settings_survive():
     except Exception as e:
         check("PyQt6 available", False, str(e))
         return
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])   # the handle is never read; creating it is the point
 
     import ui as UI
     from memory.config_manager import (get_pipeline, get_provider_config,

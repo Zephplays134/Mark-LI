@@ -77,6 +77,13 @@ nothing. Every port is opened in one pass now, and firewalld reloads once
 instead of once per port. Nine f-strings that carried no placeholder were
 cleaned up.
 
+**Fixed for good in MarkVII 100.** Six dead variables that were assigned and
+never read are gone (including one that measured a screenshot twice), and the
+repo now carries its own CI net: every push compiles the whole tree and runs
+pyflakes, so an undefined name or a placeholder-less f-string fails the build
+instead of shipping quietly. Unused imports are deliberately not flagged;
+several modules re-export theirs on purpose for older plugins.
+
 **The bypass.** Safety Mark 58 also carries a deliberate override. Set
 `"safety_bypass": true` in `config/api_keys.json` and LOCKED calls run
 straight through — no confirmation banner, no waiting. Two things stay true

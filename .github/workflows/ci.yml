@@ -1,0 +1,32 @@
+name: CI
+
+# The net that keeps the fixes permanent: every push compiles the whole tree
+# and runs pyflakes, and a real bug (an undefined name, a placeholder-less
+# f-string, a syntax error anywhere) fails the build before it can ship.
+# Unused imports are deliberately NOT flagged here: several modules (ui.py
+# above all) re-export their imports on purpose so plugins written against an
+# older Mark keep working. See AGENTS.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the checker
+        run: pip install pyflakes
+      - name: Every file compiles
+        run: python -m compileall -q .
+      - name: Pyflakes (real bugs only)
+        run: |
+          if python -m pyflakes $(git ls-files '*.py') | grep -E "undefined name|f-string is missing"; then
+            echo "::error::pyflakes found real bugs"
+            exit 1
+          fi
