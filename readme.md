@@ -39,10 +39,10 @@ routines use only what the app already had.
 
 - **📞 Phone calls and texts.** The assistant now has its own line, (607)
   319-2493, working through Google Voice with no API keys: a call opens the
-  dialer with the number ready, texts go out from the thread, and a spoken
-  yes is required before anything happens. Twilio stays as the hands-free
-  option. See [Phone calls and texts](#-phone-calls-and-texts) for the
-  details.
+  dialer with the number ready and the message is spoken in the assistant's
+  own voice, texts go out from the thread, and a spoken yes is required
+  before anything happens. Twilio stays as an option. See
+  [Phone calls and texts](#-phone-calls-and-texts) for the details.
 
 ---
 
@@ -82,14 +82,21 @@ number is already filled in:
 }
 ```
 
-Then *"call 607-555-0134"* opens the Google Voice dialer with the number
-already loaded, and *"text 607-555-0134 saying dinner is at seven"* types the
-message into that number's thread and presses Enter.
+Then *"call 607-555-0134 and say dinner is at seven"* opens the Google Voice
+dialer with the number already loaded — and once you press Call, the
+assistant speaks the message **in its own voice**, the one set in the app,
+through your speakers. The call's microphone carries it to the caller, the
+way a phone held up to a speaker would; for a cleaner feed, route the
+assistant's audio into the call with a virtual audio cable. The timing is
+yours to tune in the `phone` section: `voice_delay_seconds` (default 12)
+and `voice_repeats` (default 3). *"text 607-555-0134 saying dinner is at
+seven"* types the message into that number's thread and presses Enter.
 
 Google Voice has no public API, and the tool refuses to pretend otherwise: a
 call is reported as **dialer open, Call button yours** — never as ringing or
-connected — and a text comes back as **typed, delivery unverified** until you
-can see it in the thread. *Twilio stays as the drop-in second way for fully
+connected — the spoken message is timed, not confirmed, so nothing claims the
+caller heard it, and a text comes back as **typed, delivery unverified** until
+you can see it in the thread. *Twilio stays as the drop-in second way for fully
 hands-free calls*: set `"provider": "twilio"` and add your Account SID and
 Auth Token to the same section, and calls carry a spoken message read to
 whoever answers, with status checks on every placed call.
@@ -183,7 +190,7 @@ It's not just an assistant — it's an extension of your digital life.
 | Feature | Description |
 |---|---|
 | 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
-| 📞 Phone Calls | Calls and texts from MarkVII 100's own line, (607) 319-2493 — through Google Voice in your own browser with no API keys, or Twilio for fully hands-free spoken calls. Every call needs a spoken yes before anything happens |
+| 📞 Phone Calls | Calls and texts from MarkVII 100's own line, (607) 319-2493 — through Google Voice in your own browser with no API keys, the message spoken in the assistant's own voice, or Twilio for fully hands-free calls. Every call needs a spoken yes before anything happens |
 | 🔬 Deep Research | Plans the questions, reads sources in full, checks every quote against the saved page in code, and writes a cited report in your language |
 | 🧑‍🔬 Agents as Files | An agent is a Markdown file in `agents/` — its tools, time budget and instructions. Adding one is one file |
 | 🗓️ Routines | One engine for everything done unasked: once, weekly, monthly, every N minutes, at start-up or after a quiet spell — say, do, or start a task |

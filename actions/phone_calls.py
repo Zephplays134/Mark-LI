@@ -17,10 +17,13 @@ TWO PROVIDERS, ONE TOOL
                              line. Google Voice has no public API, so the tool
                              is honest about what it did: a call OPENS the
                              dialer with the number loaded and the Call
-                             button stays human; a text is typed into that
-                             number's thread and Enter is pressed, reported
-                             as unverified because nothing machine-readable
-                             can confirm delivery.
+                             button stays human; once it connects, the
+                             message is spoken in the assistant's own voice
+                             through the speakers, and the call's microphone
+                             carries it to the caller. A text is typed into
+                             that number's thread and Enter is pressed,
+                             reported as unverified because nothing
+                             machine-readable can confirm delivery.
 
     twilio                   the fully hands-free way, when the user adds an
                              Account SID and Auth Token: calls carry a spoken
@@ -40,6 +43,7 @@ import base64
 import json
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -120,7 +124,16 @@ def _read_phone_config() -> dict:
         "account_sid": str(section.get("account_sid") or "").strip(),
         "auth_token": str(section.get("auth_token") or "").strip(),
         "number": _to_e164(section.get("number")) or _DEFAULT_NUMBER,
+        "voice_delay_seconds": _as_float(section.get("voice_delay_seconds"), 12.0),
+        "voice_repeats": int(_as_float(section.get("voice_repeats"), 3.0)),
     }
+
+
+def _as_float(raw, default: float) -> float:
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return default
 
 
 def _os_name() -> str:
@@ -142,9 +155,33 @@ def _paste_and_send(text: str) -> None:
     pyautogui.press("enter")
 
 
+# ── The assistant's own voice ────────────────────────────────────────────────
+
+def _speak_the_message(message: str, speak, cfg: dict) -> None:
+    """Speak the message in the assistant's own voice, on a timer, so the
+    call has time to connect first. Daemon thread: the tool returns at once.
+    The Google Voice web call uses the computer's microphone, so the caller
+    hears the speakers through it — like a phone held up to a speaker."""
+    delay = max(2.0, cfg["voice_delay_seconds"])
+    repeats = max(1, cfg["voice_repeats"])
+
+    def run():
+        try:
+            time.sleep(delay)
+            for _ in range(repeats):
+                speak(message)
+                time.sleep(8.0)
+        except Exception:
+            pass
+
+    threading.Thread(
+        target=run, daemon=True, name="phone_calls-own-voice"
+    ).start()
+
+
 # ── Google Voice: the keyless default ────────────────────────────────────────
 
-def _gv_call(to: str, cfg: dict) -> str:
+def _gv_call(to: str, cfg: dict, message: str, speak) -> str:
     """Google's documented deep link opens the dialer with the number loaded.
     The Call button is never pressed by the tool: Google Voice has no API,
     so nothing here may claim a dial it cannot see."""
@@ -155,6 +192,15 @@ def _gv_call(to: str, cfg: dict) -> str:
             "no default browser would open, so the Google Voice dialer never appeared",
             to=_pretty(to),
         )
+    if speak and message:
+        _speak_the_message(message, speak, cfg)
+        voice = (
+            "message spoken in the assistant's own voice starting about "
+            f"{int(cfg['voice_delay_seconds'])}s after open, "
+            f"{cfg['voice_repeats']} times, 8s apart"
+        )
+    else:
+        voice = "no message given or no voice channel, so nothing was spoken"
     return outcome.done(
         "phone_calls",
         verb="call",
@@ -162,6 +208,7 @@ def _gv_call(to: str, cfg: dict) -> str:
         to=_pretty(to),
         line=_pretty(cfg["number"]),
         state="dialer open with the number loaded; the Call button is the user's",
+        voice=voice,
     )
 
 
@@ -336,7 +383,7 @@ def _twilio_verb(verb: str, params: dict, cfg: dict) -> str:
 
 # ── The tool ─────────────────────────────────────────────────────────────────
 
-def phone_calls(parameters=None, player=None, session_memory=None) -> str:
+def phone_calls(parameters=None, player=None, speak=None, session_memory=None) -> str:
     params = dict(parameters or {})
     verb = str(params.get("action") or params.get("verb") or "").strip().lower()
     cfg = _read_phone_config()
@@ -371,18 +418,19 @@ def phone_calls(parameters=None, player=None, session_memory=None) -> str:
     if not to:
         return outcome.ask("phone_calls", "which number?")
 
+    message = str(params.get("message") or "").strip()
+
     if verb == "call":
         if not params.get("confirm"):
             return outcome.ask(
                 "phone_calls",
-                f"open the Google Voice dialer for {_pretty(to)}, ready to dial? "
+                f"open the Google Voice dialer for {_pretty(to)} and speak: {message}? "
                 "Say yes and it is on your screen.",
                 to=_pretty(to),
                 needs="confirm=true after the user says yes",
             )
-        return _gv_call(to, cfg)
+        return _gv_call(to, cfg, message, speak)
 
-    message = str(params.get("message") or "").strip()
     if not message:
         return outcome.ask("phone_calls", "what should the text say?")
     return _gv_text(to, message, cfg)
@@ -400,7 +448,10 @@ TOOL = {
         "call OPENS the Google Voice dialer with the number already loaded "
         "and the Call button stays with the user: status=done means the "
         "dialer is open on screen — never say the call is ringing or "
-        "connected. The spoken 'message' is a twilio-mode feature only. A "
+        "connected. The 'message' is then spoken aloud in the ASSISTANT'S "
+        "OWN voice through the speakers, timed to start after the call has "
+        "had a moment to connect, and the caller hears it through the "
+        "microphone — say the message will be spoken, never that it was heard. A "
         "call is irreversible, so the FIRST call attempt must have confirm "
         "unset or false: the tool answers with a question naming the number, "
         "you confirm with the user, and only after their yes do you repeat "
