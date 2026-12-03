@@ -35,6 +35,15 @@ routines use only what the app already had.
 
 ---
 
+## 🆕 New in MarkVII 100
+
+- **📞 Phone calls and texts.** The assistant now has its own line, (607)
+  319-2493: it dials and reads a spoken message, sends texts, and checks a
+  call's status, with a spoken yes required before anything dials. See
+  [Phone calls and texts](#-phone-calls-and-texts) for the one-time setup.
+
+---
+
 ## 🧠 The MarkVII 100 AI modes
 
 Six ways to put the assistant to work, all living in the one install and the
@@ -49,6 +58,38 @@ HUD prints it in the log at startup.
 | 🏠 Local | Whisper, Ollama, LM Studio, llama.cpp, vLLM, or any OpenAI-protocol API — nothing leaves the machine | `providers/` |
 | 🌐 Web search | Four search modes in one tool: news, research, price, compare | `actions/web_search.py` |
 | 💻 Coder | The built-in coding agent: builds and fixes whole projects from one request, retrying a broken build instead of giving up, with the work landing in `Desktop/JarvisProjects` | `actions/dev_agent.py`, `actions/code_helper.py` |
+
+---
+
+## 📞 Phone calls and texts
+
+MarkVII 100 has its own telephone line: **(607) 319-2493**. The `phone_calls`
+tool dials a number and reads a spoken message to whoever answers, sends text
+messages, and can ask the provider where a placed call stands — all over the
+provider's REST API with the standard library, so nothing new is installed.
+
+One-time setup: put your Twilio Account SID and Auth Token in the `phone`
+section of `config/api_keys.json`. The number is already filled in:
+
+```json
+"phone": {
+    "provider": "twilio",
+    "account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "auth_token": "your-auth-token",
+    "number": "+16073192493"
+}
+```
+
+Then *"call 607-555-0134 and say dinner is at seven"* works from the
+microphone, the phone dashboard and the routines engine alike.
+
+A call rings a real person, so the tool holds its own gate in front of the
+dialer: the first attempt comes back as a question naming the number and the
+message, and the call is placed only after the user says yes. Texts go out
+under `send_message`'s honesty contract — the answer reports what the
+provider confirmed, never more. Answering incoming calls needs a webhook on
+the Twilio account and is not wired yet; outbound calls, texts and status
+checks are.
 
 ---
 
@@ -134,6 +175,7 @@ It's not just an assistant — it's an extension of your digital life.
 | Feature | Description |
 |---|---|
 | 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
+| 📞 Phone Calls | Calls any number and reads a spoken message to whoever answers, sends texts and checks a call's status — from MarkVII 100's own line, (607) 319-2493, through a Twilio account you configure once. Every call needs a spoken yes before it dials |
 | 🔬 Deep Research | Plans the questions, reads sources in full, checks every quote against the saved page in code, and writes a cited report in your language |
 | 🧑‍🔬 Agents as Files | An agent is a Markdown file in `agents/` — its tools, time budget and instructions. Adding one is one file |
 | 🗓️ Routines | One engine for everything done unasked: once, weekly, monthly, every N minutes, at start-up or after a quiet spell — say, do, or start a task |
