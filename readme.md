@@ -43,6 +43,10 @@ routines use only what the app already had.
   own voice, texts go out from the thread, and a spoken yes is required
   before anything happens. Twilio stays as an option. See
   [Phone calls and texts](#-phone-calls-and-texts) for the details.
+- **📱 The iPhone over Bluetooth.** The `bluetooth_phone` tool scans,
+  connects and disconnects the iPhone as the computer's audio device, so the
+  assistant's voice and the Google Voice call play through the phone's
+  speakers. Pair once, then it is voice-run.
 
 ---
 
@@ -105,6 +109,35 @@ A call never happens on either provider without a spoken yes: the first
 attempt comes back as a question naming the number, and it goes out only
 after you say yes. Answering incoming calls is not wired yet; outbound
 calls, texts and (on Twilio) status checks are.
+
+---
+
+## 📱 The iPhone over Bluetooth
+
+The phone feature now reaches the phone itself: an **iPhone** paired over
+Bluetooth as this computer's audio device, so the assistant's own voice and
+the Google Voice call audio play through the iPhone's speakers. The
+`bluetooth_phone` tool runs the link:
+
+| Verb | What it does |
+|---|---|
+| scan | lists the paired Bluetooth devices and points at the iPhone |
+| status | says whether the iPhone's link is up right now |
+| connect | brings the link up |
+| disconnect | drops it |
+
+Pairing itself is not automatable — the phone has to accept it — so pair once
+in **Settings > Bluetooth**, and the tool takes it from there. The device is
+matched by name (`phone.iphone_name` in `config/api_keys.json`, default
+`iPhone`). On Linux the tool connects and disconnects directly; on Windows
+and macOS the operating system owns the button, so the tool reports what it
+sees, opens the right settings page, and never claims a link it did not
+watch happen.
+
+For the full chain — *call with my own voice out of the iPhone* — set the
+iPhone as this computer's default audio output after it connects. Then press
+Call on the Google Voice dialer: the voice walks computer → Bluetooth →
+iPhone → caller.
 
 ---
 
@@ -191,6 +224,7 @@ It's not just an assistant — it's an extension of your digital life.
 |---|---|
 | 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
 | 📞 Phone Calls | Calls and texts from MarkVII 100's own line, (607) 319-2493 — through Google Voice in your own browser with no API keys, the message spoken in the assistant's own voice, or Twilio for fully hands-free calls. Every call needs a spoken yes before anything happens |
+| 📱 Bluetooth Phone | Scans, connects and disconnects the iPhone over Bluetooth from voice, so the assistant's own voice and the Google Voice call audio play through the phone's speakers |
 | 🔬 Deep Research | Plans the questions, reads sources in full, checks every quote against the saved page in code, and writes a cited report in your language |
 | 🧑‍🔬 Agents as Files | An agent is a Markdown file in `agents/` — its tools, time budget and instructions. Adding one is one file |
 | 🗓️ Routines | One engine for everything done unasked: once, weekly, monthly, every N minutes, at start-up or after a quiet spell — say, do, or start a task |
