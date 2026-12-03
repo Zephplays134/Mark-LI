@@ -38,9 +38,11 @@ routines use only what the app already had.
 ## 🆕 New in MarkVII 100
 
 - **📞 Phone calls and texts.** The assistant now has its own line, (607)
-  319-2493: it dials and reads a spoken message, sends texts, and checks a
-  call's status, with a spoken yes required before anything dials. See
-  [Phone calls and texts](#-phone-calls-and-texts) for the one-time setup.
+  319-2493, working through Google Voice with no API keys: a call opens the
+  dialer with the number ready, texts go out from the thread, and a spoken
+  yes is required before anything happens. Twilio stays as the hands-free
+  option. See [Phone calls and texts](#-phone-calls-and-texts) for the
+  details.
 
 ---
 
@@ -64,32 +66,38 @@ HUD prints it in the log at startup.
 ## 📞 Phone calls and texts
 
 MarkVII 100 has its own telephone line: **(607) 319-2493**. The `phone_calls`
-tool dials a number and reads a spoken message to whoever answers, sends text
-messages, and can ask the provider where a placed call stands — all over the
-provider's REST API with the standard library, so nothing new is installed.
+tool calls a number, sends text messages, and — on Twilio — checks where a
+placed call stands. The default way is **Google Voice**: no API keys, no
+account to create, nothing new installed. The tool drives voice.google.com
+in your own browser, signed in to the Google account that owns the line.
 
-One-time setup: put your Twilio Account SID and Auth Token in the `phone`
-section of `config/api_keys.json`. The number is already filled in:
+One-time setup: sign in to voice.google.com in your default browser. The
+`phone` section of `config/api_keys.json` says which way calls go, and the
+number is already filled in:
 
 ```json
 "phone": {
-    "provider": "twilio",
-    "account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "auth_token": "your-auth-token",
+    "provider": "google_voice",
     "number": "+16073192493"
 }
 ```
 
-Then *"call 607-555-0134 and say dinner is at seven"* works from the
-microphone, the phone dashboard and the routines engine alike.
+Then *"call 607-555-0134"* opens the Google Voice dialer with the number
+already loaded, and *"text 607-555-0134 saying dinner is at seven"* types the
+message into that number's thread and presses Enter.
 
-A call rings a real person, so the tool holds its own gate in front of the
-dialer: the first attempt comes back as a question naming the number and the
-message, and the call is placed only after the user says yes. Texts go out
-under `send_message`'s honesty contract — the answer reports what the
-provider confirmed, never more. Answering incoming calls needs a webhook on
-the Twilio account and is not wired yet; outbound calls, texts and status
-checks are.
+Google Voice has no public API, and the tool refuses to pretend otherwise: a
+call is reported as **dialer open, Call button yours** — never as ringing or
+connected — and a text comes back as **typed, delivery unverified** until you
+can see it in the thread. *Twilio stays as the drop-in second way for fully
+hands-free calls*: set `"provider": "twilio"` and add your Account SID and
+Auth Token to the same section, and calls carry a spoken message read to
+whoever answers, with status checks on every placed call.
+
+A call never happens on either provider without a spoken yes: the first
+attempt comes back as a question naming the number, and it goes out only
+after you say yes. Answering incoming calls is not wired yet; outbound
+calls, texts and (on Twilio) status checks are.
 
 ---
 
@@ -175,7 +183,7 @@ It's not just an assistant — it's an extension of your digital life.
 | Feature | Description |
 |---|---|
 | 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
-| 📞 Phone Calls | Calls any number and reads a spoken message to whoever answers, sends texts and checks a call's status — from MarkVII 100's own line, (607) 319-2493, through a Twilio account you configure once. Every call needs a spoken yes before it dials |
+| 📞 Phone Calls | Calls and texts from MarkVII 100's own line, (607) 319-2493 — through Google Voice in your own browser with no API keys, or Twilio for fully hands-free spoken calls. Every call needs a spoken yes before anything happens |
 | 🔬 Deep Research | Plans the questions, reads sources in full, checks every quote against the saved page in code, and writes a cited report in your language |
 | 🧑‍🔬 Agents as Files | An agent is a Markdown file in `agents/` — its tools, time budget and instructions. Adding one is one file |
 | 🗓️ Routines | One engine for everything done unasked: once, weekly, monthly, every N minutes, at start-up or after a quiet spell — say, do, or start a task |
