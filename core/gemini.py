@@ -65,6 +65,7 @@ THE LADDER, MEASURED
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -237,6 +238,43 @@ _ONE_SHOT_SYSTEM = (
     "emit that one word. Preserve the exact spelling, punctuation, capitals "
     "and whitespace of anything you are asked to copy or return."
 )
+
+# Short-lived cache for explicitly repeatable one-shot replies. It is opt-in:
+# grounded/news prompts and live-changing queries remain uncached.
+_TEXT_CACHE: dict[str, tuple[float, str]] = {}
+_TEXT_CACHE_LOCK = threading.Lock()
+_TEXT_CACHE_MAX = 128
+
+
+def _cache_key(contents, tier: str, timeout_ms: int, key: str, config) -> str:
+    payload = repr(contents) + "\0" + str(tier) + "\0" + str(timeout_ms) + "\0" \
+        + str(key) + "\0" + repr(config)
+    return hashlib.sha256(payload.encode("utf-8", "replace")).hexdigest()
+
+
+def _text_cache_get(key: str, ttl: float):
+    now = time.monotonic()
+    with _TEXT_CACHE_LOCK:
+        item = _TEXT_CACHE.get(key)
+        if item is None:
+            return None
+        expires, value = item
+        if expires <= now:
+            _TEXT_CACHE.pop(key, None)
+            return None
+        return value
+
+
+def _text_cache_put(key: str, ttl: float, value: str) -> None:
+    if not value:
+        return
+    now = time.monotonic()
+    with _TEXT_CACHE_LOCK:
+        if len(_TEXT_CACHE) >= _TEXT_CACHE_MAX:
+            oldest = sorted(_TEXT_CACHE.items(), key=lambda kv: kv[1][0])[:32]
+            for old_key, _ in oldest:
+                _TEXT_CACHE.pop(old_key, None)
+        _TEXT_CACHE[key] = (now + max(1.0, float(ttl)), value)
 
 # Milliseconds. Not a preference: the API rejects anything under ten seconds
 # with "Minimum allowed deadline is 10s", so this is the tightest bound it will
@@ -822,21 +860,33 @@ def call(contents, tier: str = FAST, config=None,
 
 
 def text(contents, tier: str = FAST, config=None,
-         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "") -> str:
+         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "",
+         cache_ttl: float = 0.0) -> str:
     """`call`, reduced to the reply text. `default` when nothing answered."""
+    cache_key = None
+    if cache_ttl > 0:
+        cache_key = _cache_key(contents, tier, timeout_ms, key, config)
+        cached = _text_cache_get(cache_key, cache_ttl)
+        if cached is not None:
+            return cached
     resp = call(contents, tier=tier, config=config,
                 timeout_ms=timeout_ms, key=key)
     if resp is None:
         return default
-    return (getattr(resp, "text", None) or "").strip() or default
+    result = (getattr(resp, "text", None) or "").strip() or default
+    if cache_key is not None:
+        _text_cache_put(cache_key, cache_ttl, result)
+    return result
 
 
 def as_json(contents, tier: str = FAST, config=None,
-            timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None):
+            timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default=None,
+            cache_ttl: float = 0.0):
     """`text`, parsed as JSON, tolerating the fences, reasoning and prose a
     model wraps it in. `default` when nothing answered or the answer would not
     parse. See parse_json."""
-    raw = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key)
+    raw = text(contents, tier=tier, config=config, timeout_ms=timeout_ms, key=key,
+               cache_ttl=cache_ttl)
     if not raw:
         return default
     value = parse_json(raw, default=_MISSING)

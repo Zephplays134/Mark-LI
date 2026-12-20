@@ -179,6 +179,15 @@ _FIRST_SOUND = CHUNK_SIZE / RECEIVE_SAMPLE_RATE      # ~43 ms
 # ahead, so anything beyond it plus a margin for clock error is impossible.
 _CURSOR_SLACK = 0.15
 
+# Read-only tool calls may finish together; mutating, outward-facing, or
+# confirmation-bound calls stay sequential so a batch cannot race or surprise
+# the user. This is deliberately a small allowlist, not an assumption that every
+# tool is safe to parallelize.
+_PARALLEL_SAFE_TOOLS = frozenset({
+    "recall_memory", "system_status", "weather_report", "web_search",
+    "flight_finder",
+})
+
 # Erring early is the safe direction. A viewer tolerates a mouth that moves
 # slightly before the sound far better than one that moves after it — the
 # broadcast limits are about 45 ms of lag against 125 ms of lead — so where
@@ -1642,14 +1651,30 @@ class JarvisLive:
                     self._vision_last_time = _now
                     angle     = args.get("angle", "screen").lower()
                     user_text = args.get("text", "What do you see?")
+                    from core import safety
                     if angle == "camera":
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
+                        safety.set_privacy("camera", "CAPTURING")
+                        try:
+                            img_b, mime_t = await loop.run_in_executor(None, _capture_camera)
+                        except Exception:
+                            safety.set_privacy("camera", "OFF")
+                            raise
                         self.ui.start_camera_stream()
                         self._vision_cam_active = True
+                        safety.record("VISION", "Camera frame captured", details={
+                            "bytes": len(img_b), "mime_type": mime_t,
+                        })
                         print(f"[Vision] 📷 Camera: {len(img_b):,} bytes")
                         _stall = "camera"
                     else:
-                        img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
+                        safety.set_privacy("screen", "CAPTURING")
+                        try:
+                            img_b, mime_t = await loop.run_in_executor(None, _capture_screen)
+                            safety.record("VISION", "Screen frame captured", details={
+                                "bytes": len(img_b), "mime_type": mime_t,
+                            })
+                        finally:
+                            safety.set_privacy("screen", "OFF")
                         print(f"[Vision] 🖥️  Screen: {len(img_b):,} bytes")
                         _stall = "screen"
                     self._pending_vision = (img_b, mime_t, user_text, angle)
@@ -2095,10 +2120,20 @@ class JarvisLive:
 
                     if response.tool_call:
                         fn_responses = []
-                        for fc in response.tool_call.function_calls:
-                            print(f"[JARVIS] 📞 {fc.name}")
-                            fr = await self._execute_tool(fc)
-                            fn_responses.append(fr)
+                        calls = list(response.tool_call.function_calls)
+                        if len(calls) > 1 and all(
+                            fc.name in _PARALLEL_SAFE_TOOLS for fc in calls
+                        ):
+                            print("[JARVIS] 📞 Parallel read-only tools: "
+                                  + ", ".join(fc.name for fc in calls))
+                            fn_responses = await asyncio.gather(
+                                *(self._execute_tool(fc) for fc in calls)
+                            )
+                        else:
+                            for fc in calls:
+                                print(f"[JARVIS] 📞 {fc.name}")
+                                fr = await self._execute_tool(fc)
+                                fn_responses.append(fr)
                         await self.session.send_tool_response(
                             function_responses=fn_responses
                         )

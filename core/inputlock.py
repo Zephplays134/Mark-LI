@@ -50,6 +50,8 @@ import threading
 import time
 from typing import Callable, Optional
 
+from core import safety
+
 _lock = threading.RLock()
 _holds: dict[str, dict] = {}            # owner -> {"title", "line", "values", "tone", "fallback", "n"}
 _order = [0]                            # holds taken so far: the newest is shown
@@ -80,6 +82,8 @@ def hold(owner: str, title: str = "", line: str = "", fallback: bool = True) -> 
                          "tone": "idle", "fallback": bool(fallback), "n": _order[0]}
         _order[0] += 1
     print(f"[Lock] held by {owner}", flush=True)
+    safety.set_privacy("lock", "LOCKED")
+    safety.record("LOCK", f"Input held by {owner}", "WARN")
     _paint()
 
 
@@ -156,6 +160,8 @@ def on_release(fn: Callable[[], None]) -> None:
 
 
 def _unlocked() -> None:
+    safety.set_privacy("lock", "UNLOCKED")
+    safety.record("LOCK", "Input lock released", "INFO")
     cb = _screen.get("hide")
     if cb is not None:
         try:
@@ -309,6 +315,7 @@ def unlock_with_licence(typed: str) -> tuple[bool, int]:
             _holds.clear()
     if not ok:
         print("[Lock] a PIN that does not match", flush=True)
+        safety.record("LOCK", "Unlock attempt failed", "WARN")
         return False, wait_seconds()
     print(f"[Lock] unlocked with the PIN (held by {', '.join(owners) or 'nobody'})", flush=True)
     if owners:

@@ -40,6 +40,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from core import safety
+
 # A pending confirmation is abandoned after this long. Chosen to outlast a
 # normal "hang on, let me look at the screen" pause without leaving a live
 # shutdown button sitting on the HUD for the rest of the day.
@@ -75,6 +77,7 @@ def bind(show, hide, log=None) -> None:
     """Wire this module to the HUD. Called once from main.py at startup."""
     global _show_cb, _hide_cb, _log_cb
     _show_cb, _hide_cb, _log_cb = show, hide, log
+    safety.record("SAFETY", "Confirmation system ready")
 
 
 def _log(msg: str) -> None:
@@ -122,6 +125,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str],
         _pending = _Pending(key=key, title=title, detail=detail,
                             run=run, at=time.monotonic(),
                             report=report, on_cancel=on_cancel)
+    safety.record("CONFIRM", f"Awaiting confirmation: {title}", "WARN")
 
     try:
         _show_cb(title, detail)
@@ -161,11 +165,13 @@ def resolve(accepted: bool) -> None:
 
     if time.monotonic() - p.at > TIMEOUT_SECONDS:
         _log(f"SYS: Confirmation expired — {p.title}")
+        safety.record("CONFIRM", f"Expired: {p.title}", "WARN")
         _call(p.on_cancel)
         return
 
     if not accepted:
         _log(f"SYS: Cancelled — {p.title}")
+        safety.record("CONFIRM", f"Cancelled: {p.title}", "INFO")
         _call(p.on_cancel)
         return
 
@@ -173,9 +179,11 @@ def resolve(accepted: bool) -> None:
         try:
             result = p.run() or "Done."
             _log(f"SYS: Confirmed — {p.title}. {result}")
+            safety.record("CONFIRM", f"Confirmed: {p.title}", "INFO")
         except Exception as e:
             result = f"It failed: {e}"
             _log(f"ERR: {p.title} failed — {e}")
+            safety.record("CONFIRM", f"Action failed: {p.title}", "ERROR")
         _call(p.report, str(result))
 
     threading.Thread(target=_worker, daemon=True,

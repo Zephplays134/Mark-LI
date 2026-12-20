@@ -75,6 +75,7 @@ from gui.overlays import (
     AudioDeviceOverlay,
     ClipboardPanel,
     ConfirmBanner,
+    SafetyOverlay,
     CustomizeOverlay,
     MemoryOverlay,
     PluginManagerOverlay,
@@ -163,6 +164,7 @@ class MainWindow(QMainWindow):
         self._current_file: str | None = None
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
+        self._safety_overlay: SafetyOverlay | None = None
 
         # Mark 58: the window's ground is painted (gui/look.HudRoot) and
         # every panel on it is transparent, so the whole window is one scene.
@@ -479,11 +481,17 @@ class MainWindow(QMainWindow):
 
     # --- Live camera stream in HUD area ------------------------------------
     def _on_cam_stream(self, start: bool) -> None:
+        try:
+            from core import safety
+            safety.set_privacy("camera", "LIVE" if start else "OFF")
+        except Exception:
+            pass
         if start:
             self._hud_cam_stack.setCurrentIndex(1)
         else:
             self._hud_cam_stack.setCurrentIndex(0)
             self._cam_live_lbl.clear()
+        self._refresh_status_strip()
 
     def _on_cam_frame(self, data: bytes) -> None:
         px = QPixmap()
@@ -1335,9 +1343,19 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "_status_strip"):
             return
         mic = ("MIC · MUTED", "MUTED_C") if self._muted else ("MIC · LIVE", "GREEN")
+        try:
+            from core import safety
+            safety.set_privacy("microphone", "MUTED" if self._muted else "LIVE")
+            privacy = safety.snapshot_privacy()
+            cam = privacy["camera"]
+            lock = privacy["lock"]
+        except Exception:
+            cam, lock = "OFF", "UNLOCKED"
         self._status_strip.set_items([
             (f"ENGINE · {getattr(self, '_engine_label', 'GEMINI LIVE')}", "GREEN"),
             mic,
+            (f"CAM · {cam}", "GREEN" if cam == "OFF" else "ACC2"),
+            (f"LOCK · {lock}", "GREEN" if lock == "UNLOCKED" else "RED"),
             (f"PROTOCOL · {APP_PROTOCOL}", "PRI"),
         ])
 
@@ -2382,6 +2400,9 @@ class MainWindow(QMainWindow):
         b = dock.add_button(DockButton("chip", "MEMORY"))
         b.setToolTip("What the assistant remembers")
         b.clicked.connect(self._open_memory_panel)
+        b = dock.add_button(DockButton("lock", "SAFETY"))
+        b.setToolTip("Privacy and safety audit")
+        b.clicked.connect(self._open_safety_panel)
         self._fs_btn = dock.add_button(DockButton("expand", "SCREEN"))
         self._fs_btn.setToolTip("Fullscreen  [F11]")
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
@@ -3088,6 +3109,12 @@ class MainWindow(QMainWindow):
         self._centre_overlay(ov)
         self._memory_overlay = ov
 
+    def _open_safety_panel(self):
+        ov = SafetyOverlay(parent=self.centralWidget())
+        ov.refresh()
+        self._centre_overlay(ov)
+        self._safety_overlay = ov
+
     # ── Irreversible-action confirmation ─────────────────────────────────────
 
     def _show_confirm_banner(self, title: str, detail: str):
@@ -3173,6 +3200,13 @@ class MainWindow(QMainWindow):
         if muted == self._muted:
             return
         self._muted = muted
+        try:
+            from core import safety
+            safety.set_privacy("microphone", "MUTED" if muted else "LIVE")
+            safety.record("MIC", "Microphone muted" if muted else "Microphone active",
+                          "WARN" if muted else "INFO")
+        except Exception:
+            pass
         self.hud.muted = muted
         self._style_mute_btn()
         if muted:

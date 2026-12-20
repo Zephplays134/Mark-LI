@@ -1104,7 +1104,15 @@ def paint_icon(p: QPainter, kind: str, r: QRectF, col: QColor) -> None:
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    if kind == "gear":
+    if kind == "lock":
+        p.drawRoundedRect(QRectF(cx - s * 0.55, cy - s * 0.05, s * 1.1, s * 0.75), 2, 2)
+        path = QPainterPath()
+        path.addEllipse(QRectF(cx - s * 0.38, cy - s * 0.72, s * 0.76, s * 0.76))
+        p.drawArc(QRectF(cx - s * 0.38, cy - s * 0.72, s * 0.76, s * 0.76),
+                  0, 180 * 16)
+        p.drawLine(QLineF(cx - s * 0.38, cy - s * 0.34, cx - s * 0.38, cy - s * 0.05))
+        p.drawLine(QLineF(cx + s * 0.38, cy - s * 0.34, cx + s * 0.38, cy - s * 0.05))
+    elif kind == "gear":
         pts = []
         for i in range(32):
             a = math.radians(i * 11.25 - 11.25)
