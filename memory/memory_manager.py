@@ -1,7 +1,8 @@
 import json
+import hashlib
 import re
 from datetime import datetime
-from threading import Lock
+from threading import RLock
 from pathlib import Path
 import sys
 
@@ -14,8 +15,18 @@ def get_base_dir() -> Path:
 
 BASE_DIR         = get_base_dir()
 MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
-_lock            = Lock()
+_lock            = RLock()
 MAX_VALUE_LENGTH = 380
+_MEMORY_CATEGORIES = {
+    "identity", "preferences", "projects", "relationships", "wishes", "notes",
+}
+_PROPOSAL_MAX = 20
+_SENSITIVE_MEMORY = re.compile(
+    r"\b(password|passcode|secret|api key|access token|credential|social security|"
+    r"ssn|credit card|bank account|account number|diagnosis|prescription|"
+    r"medical|health|medication|financial|salary|precise location|home address)\b",
+    re.IGNORECASE,
+)
 
 # ── Why there are two very different numbers here ────────────────────────────
 #
@@ -71,6 +82,29 @@ def load_memory() -> dict:
             print(f"[Memory] ⚠️ Load error: {e}")
             return _empty_memory()
 
+
+def memory_status() -> tuple[bool, int, int]:
+    """Return whether the on-disk store is readable and its item counts."""
+    if not MEMORY_PATH.exists():
+        return True, 0, 0
+    with _lock:
+        try:
+            data = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return False, 0, 0
+            entries = sum(
+                len(data.get(category, {}))
+                for category in _MEMORY_CATEGORIES
+                if isinstance(data.get(category, {}), dict)
+            )
+            proposals = data.get("memory_proposals", [])
+            proposal_count = len(proposals) if isinstance(proposals, list) else 0
+            return True, entries, proposal_count
+        except Exception as e:
+            print(f"[Memory] Status check failed: {e}")
+            return False, 0, 0
+
+
 def _all_entries(memory: dict) -> list[tuple]:
     entries = []
     for cat, items in memory.items():
@@ -118,9 +152,9 @@ def _trim_to_limit(memory: dict) -> dict:
 def save_memory(memory: dict) -> None:
     if not isinstance(memory, dict):
         return
-    memory = _trim_to_limit(memory)
-    MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _lock:
+        memory = _trim_to_limit(memory)
+        MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
         MEMORY_PATH.write_text(
             json.dumps(memory, indent=2, ensure_ascii=False),
             encoding="utf-8",
@@ -149,6 +183,8 @@ def _recursive_update(target: dict, updates: dict) -> bool:
         else:
             new_val  = _truncate_value(str(value["value"] if isinstance(value, dict) else value))
             entry    = {"value": new_val, "updated": datetime.now().strftime("%Y-%m-%d")}
+            if isinstance(value, dict) and value.get("source"):
+                entry["source"] = str(value["source"])[:32]
             existing = target.get(key, {})
             if not isinstance(existing, dict) or existing.get("value") != new_val:
                 target[key] = entry
@@ -159,11 +195,12 @@ def _recursive_update(target: dict, updates: dict) -> bool:
 def update_memory(memory_update: dict) -> dict:
     if not isinstance(memory_update, dict) or not memory_update:
         return load_memory()
-    memory = load_memory()
-    if _recursive_update(memory, memory_update):
-        save_memory(memory)
-        print(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
-    return memory
+    with _lock:
+        memory = load_memory()
+        if _recursive_update(memory, memory_update):
+            save_memory(memory)
+            print(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
+        return memory
 
 def _entry_value(entry) -> str:
     """Accept both the {'value': ..., 'updated': ...} shape and a bare string,
@@ -397,6 +434,7 @@ def all_entries_for_ui() -> list[dict]:
                 "key":      key,
                 "value":    val,
                 "updated":  (entry.get("updated", "") if isinstance(entry, dict) else ""),
+                "source":   (entry.get("source", "") if isinstance(entry, dict) else ""),
             })
     rows.sort(key=lambda r: (r["updated"] or "0000-00-00"), reverse=True)
     return rows
@@ -410,14 +448,15 @@ def remember(key: str, value: str, category: str = "notes") -> str:
 
 
 def forget(key: str, category: str = "notes") -> str:
-    memory = load_memory()
-    cat    = memory.get(category, {})
-    if key in cat:
-        del cat[key]
-        memory[category] = cat
-        save_memory(memory)
-        return f"Forgotten: {category}/{key}"
-    return f"Not found: {category}/{key}"
+    with _lock:
+        memory = load_memory()
+        cat    = memory.get(category, {})
+        if key in cat:
+            del cat[key]
+            memory[category] = cat
+            save_memory(memory)
+            return f"Forgotten: {category}/{key}"
+        return f"Not found: {category}/{key}"
 
 
 forget_memory = forget
@@ -428,24 +467,166 @@ forget_memory = forget
 _SESSION_MAX = 3   # safety cap — in practice 0-1 entries after pop
 
 
+def save_session_learning(explicit_facts: list[dict] | None = None,
+                          suggestions: list[dict] | None = None) -> tuple[int, int]:
+    """Persist explicit user statements and queue inferred candidates for review.
+
+    Callers must verify that evidence is quoted from the user's own messages.
+    Inferred suggestions never enter durable memory until the user approves them.
+    """
+    explicit = {}
+    for fact in explicit_facts or []:
+        if not isinstance(fact, dict):
+            continue
+        category = str(fact.get("category") or "").strip().lower()
+        key = str(fact.get("key") or "").strip()[:80]
+        value = str(fact.get("value") or "").strip()
+        evidence = " ".join(str(fact.get("evidence") or "").split())
+        normalized_value = " ".join(value.casefold().split())
+        normalized_evidence = " ".join(evidence.casefold().split())
+        if category not in _MEMORY_CATEGORIES or not key or not value:
+            continue
+        if (not evidence or normalized_value not in normalized_evidence
+                or _SENSITIVE_MEMORY.search(evidence)
+                or _SENSITIVE_MEMORY.search(value)
+                or _SENSITIVE_MEMORY.search(key)):
+            continue
+        if not re.fullmatch(r"[\w -]{1,80}", key, flags=re.UNICODE):
+            continue
+        explicit.setdefault(category, {})[key] = {
+            "value": value[:MAX_VALUE_LENGTH],
+            "source": "session_explicit",
+        }
+
+    with _lock:
+        memory = load_memory()
+        fact_count = 0
+        if explicit and _recursive_update(memory, explicit):
+            fact_count = sum(len(items) for items in explicit.values())
+
+        pending = memory.get("memory_proposals", [])
+        if not isinstance(pending, list):
+            pending = []
+        history = memory.get("memory_proposal_history", [])
+        if not isinstance(history, list):
+            history = []
+        seen_ids = {str(item) for item in history}
+        seen = {
+            (str(p.get("category", "")).casefold(),
+             str(p.get("key", "")).casefold(),
+             str(p.get("value", "")).casefold())
+            for p in pending if isinstance(p, dict)
+        }
+        added = 0
+        for suggestion in suggestions or []:
+            if not isinstance(suggestion, dict):
+                continue
+            category = str(suggestion.get("category") or "").strip().lower()
+            key = str(suggestion.get("key") or "").strip()[:80]
+            value = str(suggestion.get("value") or "").strip()[:MAX_VALUE_LENGTH]
+            evidence = str(suggestion.get("evidence") or "").strip()[:500]
+            reason = str(suggestion.get("reason") or "").strip()[:240]
+            identity = (category.casefold(), key.casefold(), value.casefold())
+            if (category not in _MEMORY_CATEGORIES or not key or not value
+                    or not evidence or identity in seen):
+                continue
+            if (_SENSITIVE_MEMORY.search(evidence) or _SENSITIVE_MEMORY.search(value)
+                    or _SENSITIVE_MEMORY.search(key)
+                    or _SENSITIVE_MEMORY.search(reason)):
+                continue
+            if not re.fullmatch(r"[\w -]{1,80}", key, flags=re.UNICODE):
+                continue
+            current = (memory.get(category, {}) or {}).get(key)
+            if _entry_value(current).casefold() == value.casefold():
+                continue
+            proposal_id = hashlib.sha256(
+                "\0".join(identity).encode("utf-8")
+            ).hexdigest()[:16]
+            if proposal_id in seen_ids:
+                continue
+            pending.append({
+                "id": proposal_id,
+                "category": category,
+                "key": key,
+                "value": value,
+                "evidence": evidence,
+                "reason": reason,
+                "created": datetime.now().strftime("%Y-%m-%d"),
+            })
+            seen.add(identity)
+            added += 1
+        if added:
+            memory["memory_proposals"] = pending[-_PROPOSAL_MAX:]
+        if fact_count or added:
+            save_memory(memory)
+        return fact_count, added
+
+
+def pending_memory_proposals() -> list[dict]:
+    proposals = load_memory().get("memory_proposals", [])
+    if not isinstance(proposals, list):
+        return []
+    return [dict(p) for p in proposals if isinstance(p, dict)]
+
+
+def resolve_memory_proposal(proposal_id: str, approve: bool) -> bool:
+    proposal_id = str(proposal_id or "").strip()
+    if not proposal_id:
+        return False
+    with _lock:
+        memory = load_memory()
+        proposals = memory.get("memory_proposals", [])
+        if not isinstance(proposals, list):
+            return False
+        selected = next(
+            (p for p in proposals if isinstance(p, dict) and p.get("id") == proposal_id),
+            None,
+        )
+        if selected is None:
+            return False
+        proposals = [p for p in proposals
+                     if not isinstance(p, dict) or p.get("id") != proposal_id]
+        memory["memory_proposals"] = proposals
+        if approve:
+            category = str(selected.get("category") or "").lower()
+            key = str(selected.get("key") or "").strip()
+            value = str(selected.get("value") or "").strip()
+            if (category not in _MEMORY_CATEGORIES or not key or not value
+                    or _SENSITIVE_MEMORY.search(key)
+                    or _SENSITIVE_MEMORY.search(value)):
+                return False
+            _recursive_update(memory, {
+                category: {key: {"value": value, "source": "approved_suggestion"}}
+            })
+        else:
+            history = memory.get("memory_proposal_history", [])
+            if not isinstance(history, list):
+                history = []
+            memory["memory_proposal_history"] = (
+                history + [proposal_id]
+            )[-100:]
+        save_memory(memory)
+        return True
+
+
 def save_session_summary(summary: str, language: str = "") -> None:
     """Append a 1-2 sentence session summary to long_term.json['sessions']."""
     summary = (summary or "").strip()
     if not summary:
         return
-    memory   = load_memory()
-    sessions = memory.get("sessions", [])
-    if not isinstance(sessions, list):
-        sessions = []
-    entry: dict = {
-        "date":    datetime.now().strftime("%Y-%m-%d"),
-        "summary": summary[:280],
-    }
-    if language:
-        entry["language"] = language
-    sessions.append(entry)
-    memory["sessions"] = sessions[-_SESSION_MAX:]
     with _lock:
+        memory   = load_memory()
+        sessions = memory.get("sessions", [])
+        if not isinstance(sessions, list):
+            sessions = []
+        entry: dict = {
+            "date":    datetime.now().strftime("%Y-%m-%d"),
+            "summary": summary[:280],
+        }
+        if language:
+            entry["language"] = language
+        sessions.append(entry)
+        memory["sessions"] = sessions[-_SESSION_MAX:]
         MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
         MEMORY_PATH.write_text(
             json.dumps(memory, indent=2, ensure_ascii=False),

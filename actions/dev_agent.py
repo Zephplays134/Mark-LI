@@ -686,6 +686,14 @@ _PHASES = {"improve": ["reading", "planning", "writing", "checking", "testing"],
            "build": ["planning", "writing", "installing", "testing"]}
 
 
+def _audit_coder(message: str, level: str = "INFO", details: dict | None = None) -> None:
+    try:
+        from core import safety
+        safety.record("CODER", message, level, details)
+    except Exception as exc:
+        print(f"[DevAgent] Safety audit unavailable: {type(exc).__name__}: {exc}")
+
+
 def _new_job(folder: Path, model: str, instruction: str, player,
              kind: str = "improve") -> None:
     global _JOB, _player_ref
@@ -696,6 +704,7 @@ def _new_job(folder: Path, model: str, instruction: str, player,
                 "started": time.time(), "finished": None, "summary": "",
                 "files": {}, "steps": [], "result": ""}
     _player_ref = player
+    _audit_coder("Coding job started", details={"project": folder.name, "kind": kind})
     _publish()
 
 
@@ -726,6 +735,8 @@ def _update(status: str | None = None, file: str | None = None,
         if file and file_state:
             _JOB["files"].setdefault(file, {})["state"] = file_state
         _JOB.update(fields)
+    if file and file_state == "done":
+        _audit_coder("Coding agent wrote a file", details={"file": Path(file).name})
     _publish()
 
 
@@ -1559,6 +1570,17 @@ def _run_job(job, name: str, who: str, speak=None, player=None) -> str:
         finally:
             _job_lock.release()
         _update(status, result=result, finished=time.time())
+        snapshot = _job_snapshot()
+        changed = sum(
+            item.get("state") == "done"
+            for item in (snapshot.get("files") or {}).values()
+            if isinstance(item, dict)
+        )
+        _audit_coder(
+            f"Coding job {status}",
+            "WARN" if status in ("failed", "finished with problems") else "INFO",
+            {"project": name, "kind": snapshot.get("kind", ""), "files_changed": changed},
+        )
         if speak:
             speak(f"[DEV_AGENT_DONE] {result[:900]} | Tell the user briefly, in one "
                   f"or two sentences, what was done. Do not read file paths aloud.")

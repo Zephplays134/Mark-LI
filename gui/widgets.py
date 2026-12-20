@@ -1173,6 +1173,12 @@ def paint_icon(p: QPainter, kind: str, r: QRectF, col: QColor) -> None:
                                 (cx - s * 0.5, cy + k * s, cx - s * 0.8, cy + k * s),
                                 (cx + s * 0.5, cy + k * s, cx + s * 0.8, cy + k * s)):
                 p.drawLine(QLineF(a, b, c2, d))
+    elif kind == "system":
+        p.drawRoundedRect(QRectF(cx - s * 0.72, cy - s * 0.62, s * 1.44, s * 1.24), 2, 2)
+        p.drawLine(QLineF(cx - s * 0.48, cy, cx - s * 0.2, cy))
+        p.drawLine(QLineF(cx - s * 0.2, cy, cx, cy - s * 0.32))
+        p.drawLine(QLineF(cx, cy - s * 0.32, cx + s * 0.18, cy + s * 0.26))
+        p.drawLine(QLineF(cx + s * 0.18, cy + s * 0.26, cx + s * 0.5, cy + s * 0.26))
     elif kind == "sound":
         p.drawPolygon(QPolygonF([QPointF(cx - s * 0.8, cy - s * 0.3), QPointF(cx - s * 0.4, cy - s * 0.3),
                                  QPointF(cx, cy - s * 0.7), QPointF(cx, cy + s * 0.7),

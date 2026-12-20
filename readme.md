@@ -186,6 +186,9 @@ you.
 | 🛰️ Living HUD | Numbered panels wired to the centre, a dock of round buttons, one pop-up at a time fitted to the window |
 | 🌀 Arc Core | A new centrepiece — bearing scale, turning rings, CPU and memory arcs, radar sweep, a voice line that follows the real audio |
 | 🎨 Appearance Panel | Centre, colour, background, motion, glow, glass, parallax, scanlines and which panels show — applied live |
+| 🧰 System Readiness | Open SYSTEMS for a background startup check of AI configuration, audio, vision, memory, OS controls and installed apps — no services or permissions are enabled automatically |
+| 🛡️ Safety Center | One-click microphone mute plus rolling audit filters for all events, alerts, and coding-agent activity |
+| 🧑‍💻 Coding Activity Audit | Coding jobs and changed file names appear in the one-hour Safety Center history; progress and validation remain visible in the HUD |
 | 🧩 Academy Plugins, Unchanged | The plugin file that runs in Torvis loads here as it is — plugins come with the [FatihMakes Academy](https://whop.com/fatihmakes/products/fatihmakes-academy/) |
 | 🔒 Face Lock & PIN | A plugin can lock the computer until it has seen you; your own PIN, kept only as a hash, unlocks it another way |
 | 🌦️ Real Weather | Numbers from MET Norway for any place, instead of a search page |
@@ -821,6 +824,14 @@ The part that is easy to get wrong: **a model cannot look something up if it doe
 
 ⚙ → **🧠 MEMORY** shows every stored fact, when it was learned, and a ✕ to forget it. Everything stays in `memory/long_term.json` on your machine.
 
+At the end of a conversation, JARVIS can learn from the user's own messages:
+clear, directly stated facts and preferences are saved with an `AUTO` marker;
+less certain patterns are only suggestions, shown with their quoted evidence
+under **REVIEW MEMORY SUGGESTIONS**. They enter durable memory only when
+explicitly saved, and dismissed suggestions are not offered again. Sensitive
+credentials and health or financial details are excluded. This updates memory,
+not the assistant's code.
+
 ### ↩️ Undo — it can take back what it did
 
 JARVIS moves files, renames them, writes to them and changes your settings. None of that had a way back; if it misheard you, the only remedy was to fix it by hand.
@@ -970,7 +981,7 @@ Mark LVIII/
 │   ├── window.py             # MainWindow — header, columns, dock, drawers, content panel
 │   ├── look.py               # The painted scene, the dock, HUD panel modules and the Appearance panel
 │   ├── lock_screen.py        # Covers the window while a plugin holds the input; PIN unlock
-│   ├── overlays.py           # Setup, customise, memory, plugins, audio overlays
+│   ├── overlays.py           # Setup, customise, memory, plugins, audio and system overlays
 │   ├── providers_panel.py    # ENGINE & PROVIDERS
 │   └── metrics.py            # CPU / RAM / GPU / network readings
 ├── agents/                   # Background agents, one Markdown file each
@@ -1058,6 +1069,7 @@ Mark LVIII/
 │   ├── lazyimport.py         # Heavy third-party imports paid only if they are used
 │   ├── platform_support.py   # What THIS machine permits — Wayland, macOS permissions —
 │   │                         #   reported to the user and to the model, never guessed at
+│   ├── startup_health.py     # Read-only boot readiness and installed-app cache warm-up
 │   ├── gemini.py             # One place for every one-shot Gemini call — model ladder, timeouts,
 │   │                         #   cooldowns, and the configured provider as one more rung
 │   ├── prompt.txt            # All prompt wording — {tokens} are filled from the live system at startup

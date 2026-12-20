@@ -82,6 +82,7 @@ from gui.overlays import (
     PluginSettingsOverlay,
     RemoteKeyOverlay,
     SetupOverlay,
+    StartupSystemsOverlay,
 )
 from gui.providers_panel import (
     ProvidersOverlay,
@@ -122,10 +123,16 @@ class MainWindow(QMainWindow):
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
+    _systems_sig    = pyqtSignal(object)  # startup health report
 
     def __init__(self, face_path: str):
         super().__init__()
         self._face_path = face_path
+        self._boot_state = "CHECKING"
+        self._boot_report: list[dict[str, str]] = []
+        self._boot_report_logged = False
+        self._systems_scan_running = False
+        self._systems_overlay = None
 
         # Load customization from config
         _cfg = _read_full_config()
@@ -415,6 +422,7 @@ class MainWindow(QMainWindow):
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
+        self._systems_sig.connect(self._show_systems_report)
         self._codejob_sig.connect(self._show_code_job)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
@@ -1356,6 +1364,8 @@ class MainWindow(QMainWindow):
             mic,
             (f"CAM · {cam}", "GREEN" if cam == "OFF" else "ACC2"),
             (f"LOCK · {lock}", "GREEN" if lock == "UNLOCKED" else "RED"),
+            (f"BOOT · {getattr(self, '_boot_state', 'CHECKING')}",
+             "GREEN" if getattr(self, "_boot_state", "CHECKING") == "READY" else "ACC2"),
             (f"PROTOCOL · {APP_PROTOCOL}", "PRI"),
         ])
 
@@ -2406,6 +2416,9 @@ class MainWindow(QMainWindow):
         self._fs_btn = dock.add_button(DockButton("expand", "SCREEN"))
         self._fs_btn.setToolTip("Fullscreen  [F11]")
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
+        b = dock.add_button(DockButton("system", "SYSTEMS"))
+        b.setToolTip("Startup readiness and available systems")
+        b.clicked.connect(self._open_systems_panel)
         dock.finish()
         self._status_strip = dock
         dock.set_right("F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT")
@@ -2463,8 +2476,54 @@ class MainWindow(QMainWindow):
                 if panel.isVisible():
                     panel.start_reveal(180 + i * 120)
                     i += 1
+            self._refresh_systems_report()
         except Exception as e:
             print(f"[HUD] start-up build skipped: {e}")
+
+    def _refresh_systems_report(self) -> None:
+        if self._systems_scan_running:
+            return
+        self._systems_scan_running = True
+        if self._systems_overlay is not None:
+            self._systems_overlay.set_busy()
+
+        def check():
+            try:
+                from core.startup_health import collect
+                rows = collect()
+            except Exception as exc:
+                print(f"[JARVIS] Startup readiness check failed: {exc}")
+                rows = [{"name": "STARTUP CHECK", "state": "CHECK FAILED",
+                         "detail": f"Readiness report could not be collected ({type(exc).__name__})."}]
+            self._systems_sig.emit(rows)
+
+        threading.Thread(target=check, daemon=True, name="startup-readiness").start()
+
+    def _show_systems_report(self, rows: list[dict[str, str]]) -> None:
+        self._systems_scan_running = False
+        self._boot_report = rows
+        from core.startup_health import summary
+        self._boot_state, detail = summary(rows)
+        self._refresh_status_strip()
+        if self._systems_overlay is not None:
+            self._systems_overlay.set_report(rows)
+        if not self._boot_report_logged:
+            self._log_sig.emit(f"SYS: Startup check complete — {detail} Open SYSTEMS for details.")
+            self._boot_report_logged = True
+
+    def _open_systems_panel(self) -> None:
+        if self._systems_overlay is None:
+            self._systems_overlay = StartupSystemsOverlay(self.centralWidget())
+            self._systems_overlay.refresh_requested.connect(self._refresh_systems_report)
+        if self._boot_report:
+            self._systems_overlay.set_report(self._boot_report)
+        else:
+            self._systems_overlay.set_busy()
+        self._systems_overlay.show()
+        self._centre_overlay(self._systems_overlay)
+        self._systems_overlay.raise_()
+        if not self._boot_report:
+            self._refresh_systems_report()
 
     def _on_look_changed(self, key: str) -> None:
         self._fit_side_columns()
@@ -2999,7 +3058,8 @@ class MainWindow(QMainWindow):
     # ── Pop-ups: one at a time, always inside the window ─────────────────────
     _POPUP_TYPES = ("SetupOverlay", "CustomizeOverlay", "PluginManagerOverlay",
                     "AudioDeviceOverlay", "MemoryOverlay", "PluginSettingsOverlay",
-                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay")
+                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay",
+                    "SafetyOverlay", "StartupSystemsOverlay")
 
     def _popups(self) -> list:
         cw = self.centralWidget()
@@ -3111,6 +3171,7 @@ class MainWindow(QMainWindow):
 
     def _open_safety_panel(self):
         ov = SafetyOverlay(parent=self.centralWidget())
+        ov.mute_microphone_requested.connect(lambda: self._set_muted(True))
         ov.refresh()
         self._centre_overlay(ov)
         self._safety_overlay = ov
