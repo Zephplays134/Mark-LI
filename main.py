@@ -1745,8 +1745,17 @@ class JarvisLive:
 
             elif self._action_registry.has(name):
                 # file_processor: fall back to the currently-uploaded file when none is given
-                if name == "file_processor" and not args.get("file_path") and self.ui.current_file:
-                    args["file_path"] = self.ui.current_file
+                selected_files = getattr(self.ui, "current_files", [])
+                if callable(selected_files):
+                    selected_files = selected_files()
+                selected_files = list(selected_files or [])
+                if name == "file_processor" and not args.get("file_path"):
+                    selected = next(
+                        (path for path in selected_files if Path(path).is_file()),
+                        self.ui.current_file,
+                    )
+                    if selected:
+                        args["file_path"] = selected
                 # dev_agent: a folder in the upload box is where the work goes.
                 #
                 # Decided HERE, not left to the model. Told plainly in the tool
@@ -1756,15 +1765,17 @@ class JarvisLive:
                 # who loads a folder and asks for something means "in this
                 # folder", so every coding request goes there; clearing the
                 # upload box (✕) is how to ask for a separate new project.
-                if (name == "dev_agent" and not args.get("folder")
-                        and self.ui.current_file
-                        and Path(self.ui.current_file).is_dir()
-                        and str(args.get("mode") or "").lower() != "status"):
-                    args["folder"] = self.ui.current_file
-                    args["mode"] = "improve"
+                if name == "dev_agent" and selected_files:
+                    args["_uploaded_files"] = selected_files
+                    folders = [path for path in selected_files if Path(path).is_dir()]
+                    if (len(folders) == 1 and not args.get("folder")
+                            and str(args.get("mode") or "").lower() != "status"):
+                        args["folder"] = folders[0]
+                        args["mode"] = "improve"
                 _ctx = {"player": self.ui, "speak": self.speak,
                         "response": None, "session_memory": None}
-                r = await loop.run_in_executor(None, lambda: self._action_registry.run(name, args, _ctx))
+                r = await loop.run_in_executor(
+                    None, lambda: self._action_registry.run(name, args, _ctx))
                 result = r or "Done."
                 # web_search: mirror results to the on-screen content panel
                 if (name == "web_search" and r

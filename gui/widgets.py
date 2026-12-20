@@ -292,6 +292,7 @@ def _count_files(folder: Path, cap: int = 5000) -> int:
 
 class FileDropZone(QWidget):
     file_selected = pyqtSignal(str)
+    files_selected = pyqtSignal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -299,6 +300,7 @@ class FileDropZone(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(46)
         self._current_file: str | None = None
+        self._current_files: list[str] = []
         self._folder_files = 0
         self._hovering  = False
         self._drag_over = False
@@ -332,11 +334,8 @@ class FileDropZone(QWidget):
 
     def dropEvent(self, e: QDropEvent):
         self._drag_over = False
-        urls = e.mimeData().urls()
-        if urls:
-            path = urls[0].toLocalFile()
-            if Path(path).is_file() or Path(path).is_dir():
-                self._set_file(path)
+        paths = [url.toLocalFile() for url in e.mimeData().urls()]
+        self._add_files(paths)
         self._canvas.update()
 
     def mousePressEvent(self, e):
@@ -352,11 +351,18 @@ class FileDropZone(QWidget):
     def current_file(self) -> str | None:
         return self._current_file
 
+    def current_files(self) -> list[str]:
+        return list(self._current_files)
+
     def clear_file(self):
-        self._current_file = None; self._canvas.update()
+        self._current_file = None
+        self._current_files = []
+        self._folder_files = 0
+        self._canvas.update()
+        self.files_selected.emit([])
 
     def _browse(self):
-        # Qt has no single dialog that picks "a file or a folder", so the click
+        # Qt has no single dialog that picks "files or a folder", so the click
         # asks which — a folder is what the coding model works on.
         menu = QMenu(self)
         menu.setStyleSheet(
@@ -364,19 +370,19 @@ class FileDropZone(QWidget):
             f"border: 1px solid {C.BORDER_B}; }}"
             f"QMenu::item {{ padding: 6px 18px; }}"
             f"QMenu::item:selected {{ background: {C.PRI_GHO}; }}")
-        pick_file = menu.addAction("📄  Choose a file…")
+        pick_file = menu.addAction("📄  Choose files…")
         pick_dir = menu.addAction("📁  Choose a folder…  (for coding)")
         chosen = menu.exec(QCursor.pos())
         if chosen is pick_dir:
             path = QFileDialog.getExistingDirectory(
                 self, "Select a project folder for JARVIS", str(Path.home()))
             if path:
-                self._set_file(path)
+                self._add_files([path])
             return
         if chosen is not pick_file:
             return
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Select a file for JARVIS", str(Path.home()),
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Select files or images for JARVIS", str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
             "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
@@ -386,14 +392,38 @@ class FileDropZone(QWidget):
             "Video (*.mp4 *.avi *.mov *.mkv *.wmv *.webm);;"
             "Archives (*.zip *.rar *.tar *.gz *.7z)",
         )
-        if path:
-            self._set_file(path)
+        if paths:
+            self._add_files(paths)
 
     def _set_file(self, path: str):
-        self._current_file = path
-        self._folder_files = _count_files(Path(path)) if Path(path).is_dir() else 0
+        self._add_files([path], append=False)
+
+    def _add_files(self, paths: list[str], append: bool = True):
+        selected = list(self._current_files) if append else []
+        known = {str(Path(path).resolve()).casefold() for path in selected}
+        for raw in paths:
+            if not raw:
+                continue
+            try:
+                path = Path(raw).resolve()
+                if not (path.is_file() or path.is_dir()):
+                    continue
+                normalized = str(path)
+            except (OSError, RuntimeError):
+                continue
+            if normalized.casefold() not in known:
+                selected.append(normalized)
+                known.add(normalized.casefold())
+
+        folders = [path for path in selected if Path(path).is_dir()]
+        self._current_files = selected
+        self._current_file = folders[0] if folders else (selected[0] if selected else None)
+        self._folder_files = _count_files(Path(self._current_file)) \
+            if self._current_file and Path(self._current_file).is_dir() else 0
         self._canvas.update()
-        self.file_selected.emit(path)
+        if self._current_file:
+            self.file_selected.emit(self._current_file)
+        self.files_selected.emit(list(self._current_files))
 
 
 class _DropCanvas(QWidget):
@@ -442,7 +472,7 @@ class _DropCanvas(QWidget):
         p.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.4))
         p.setPen(QPen(qcol(C.TEXT) if hover else qcol(C.TEXT_MED)))
         p.drawText(QRectF(36, 0, W - 44, H), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText("DROP A FILE OR FOLDER  ·  OR CLICK",
+                   p.fontMetrics().elidedText("DROP FILES / IMAGES / FOLDER  ·  OR CLICK",
                                               Qt.TextElideMode.ElideRight, int(W - 44)))
 
     def _paint_drag_over(self, p, W, H):
@@ -462,6 +492,14 @@ class _DropCanvas(QWidget):
         if cat == "folder":
             n = self._z._folder_files
             ext_str, size_str = "FOLDER", f"{n}{'+' if n >= 5000 else ''} files"
+        if len(self._z._current_files) > 1:
+            name = f"{path.name}  +{len(self._z._current_files) - 1} more"
+            if cat == "folder":
+                size_str += f"  ·  {len(self._z._current_files)} inputs"
+            else:
+                ext_str, size_str = "MULTI-FILE", f"{len(self._z._current_files)} inputs"
+        else:
+            name = path.name
 
         p.setFont(QFont("Segoe UI Emoji", 13) if _OS == "Windows" else QFont("Arial", 13))
         p.setPen(QPen(qcol(icon_col)))
@@ -470,7 +508,7 @@ class _DropCanvas(QWidget):
         tw = W - 40 - 34
         p.setFont(px_font(12, QFont.Weight.DemiBold))
         p.setPen(QPen(qcol(C.WHITE)))
-        name = p.fontMetrics().elidedText(path.name, Qt.TextElideMode.ElideMiddle, int(tw))
+        name = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, int(tw))
         p.drawText(QRectF(40, 2, tw, H / 2 - 1),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, name)
         p.setFont(px_font(10, mono=True))

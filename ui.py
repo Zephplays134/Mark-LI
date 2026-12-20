@@ -120,6 +120,10 @@ class JarvisUI:
         return self._win._drop_zone.current_file()
 
     @property
+    def current_files(self) -> list[str]:
+        return self._win._drop_zone.current_files()
+
+    @property
     def on_text_command(self):
         return self._win.on_text_command
 

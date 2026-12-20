@@ -1660,7 +1660,7 @@ class MainWindow(QMainWindow):
         cmd.set_side("right", 7)
         self._cmd_panel = cmd
         self._drop_zone = FileDropZone()
-        self._drop_zone.file_selected.connect(self._on_file_selected)
+        self._drop_zone.files_selected.connect(self._on_files_selected)
         cmd.body.addWidget(self._drop_zone)
 
         self._file_hint = QLabel("No file loaded")
@@ -2578,38 +2578,62 @@ class MainWindow(QMainWindow):
             self._log.append_log(f"ERR: Colour not saved — {e}")
         self._on_look_changed("accent")
 
-    def _on_file_selected(self, path: str):
-        self._current_file = path
-        p    = Path(path)
-        cat  = _file_category(p)
+    def _on_files_selected(self, paths: list):
+        if not paths:
+            self._current_file = None
+            self._file_hint.setText("No file loaded")
+            return
+
+        folders = [path for path in paths if Path(path).is_dir()]
+        primary = folders[0] if folders else paths[0]
+        self._current_file = primary
+        p = Path(primary)
+        cat = _file_category(p)
         icon, _ = _FILE_ICONS.get(cat, _FILE_ICONS["unknown"])
+
         if cat == "folder":
             n = self._drop_zone._folder_files
+            extra = len(paths) - 1
+            suffix = f"  ·  {extra} attached input{'s' if extra != 1 else ''}" if extra else ""
             self._file_hint.setText(
-                f"{icon}  {p.name}  ·  {n} files  ·  Tell {self._assistant_name} "
-                f"what to change in it")
-            self._log.append_log(f"FOLDER: {p.name} ({n} files) loaded")
+                f"{icon}  {p.name}  ·  {n} files{suffix}  ·  Tell "
+                f"{self._assistant_name} what to change in it")
+            self._log.append_log(
+                f"FOLDER: {p.name} ({n} files, {len(paths)} inputs) loaded")
             if self.on_text_command:
                 msg = (
-                    f"[FOLDER_UPLOADED] path={path} | name={p.name} | files={n} | "
-                    f"Briefly tell the user the project folder '{p.name}' is loaded "
-                    f"and that you can improve, fix or extend it with the coding "
-                    f"model — ask what they want changed. When they say, call "
+                    f"[FOLDER_UPLOADED] path={primary} | name={p.name} | files={n} | "
+                    f"attached_inputs={len(paths)} | Briefly tell the user the "
+                    f"project folder '{p.name}' and selected references are loaded, "
+                    f"and ask what they want changed. Supported text and image "
+                    f"references can guide the coding agent. When they say, call "
                     f"dev_agent with mode='improve' and their request as the "
                     f"description."
                 )
                 threading.Thread(target=self.on_text_command, args=(msg,),
                                  daemon=True).start()
             return
-        size = _fmt_size(p.stat().st_size)
-        self._file_hint.setText(f"{icon}  {p.name}  ·  {size}  ·  Tell {self._assistant_name} what to do with it")
-        self._log.append_log(f"FILE: {p.name} ({size}) loaded")
+
+        details = []
+        for raw in paths[:20]:
+            item = Path(raw)
+            if item.is_dir():
+                details.append(f"{item.name} (folder)")
+                continue
+            try:
+                details.append(f"{item.name} ({_fmt_size(item.stat().st_size)})")
+            except OSError:
+                details.append(item.name)
+        self._file_hint.setText(
+            f"{icon}  {p.name}  ·  {len(paths)} inputs  ·  Tell "
+            f"{self._assistant_name} what to do with them")
+        self._log.append_log(f"FILES: {', '.join(details)} loaded")
         if self.on_text_command:
             msg = (
-                f"[FILE_UPLOADED] path={path} | name={p.name} | "
-                f"type={p.suffix.lstrip('.')} | size={size} | "
-                f"Briefly tell the user you can see the file '{p.name}' "
-                f"({size}) has been uploaded and ask what they'd like to do with it."
+                f"[FILES_UPLOADED] inputs={'; '.join(details)} | "
+                f"Briefly tell the user the selected items are loaded; supported "
+                f"text and image references can guide the coding agent, and ask "
+                f"what they would like built or changed."
             )
             threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
 

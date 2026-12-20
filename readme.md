@@ -189,6 +189,7 @@ you.
 | 🧰 System Readiness | Open SYSTEMS for a background startup check of AI configuration, audio, vision, memory, OS controls and installed apps — no services or permissions are enabled automatically |
 | 🛡️ Safety Center | One-click microphone mute plus rolling audit filters for all events, alerts, and coding-agent activity |
 | 🧑‍💻 Coding Activity Audit | Coding jobs and changed file names appear in the one-hour Safety Center history; progress and validation remain visible in the HUD |
+| 🧠 Multi-input Coding Agent | Drop or select multiple project files, folders and images together; images guide visual design, text references inform code, and sensitive or unsupported files are skipped with an explanation |
 | 🧩 Academy Plugins, Unchanged | The plugin file that runs in Torvis loads here as it is — plugins come with the [FatihMakes Academy](https://whop.com/fatihmakes/products/fatihmakes-academy/) |
 | 🔒 Face Lock & PIN | A plugin can lock the computer until it has seen you; your own PIN, kept only as a hash, unlocks it another way |
 | 🌦️ Real Weather | Numbers from MET Norway for any place, instead of a search page |
