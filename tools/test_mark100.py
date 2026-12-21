@@ -160,7 +160,7 @@ class CompareParallelTests(unittest.TestCase):
 class StartupHealthTests(unittest.TestCase):
     """The MARK 100 R2 parallel readiness sweep."""
 
-    EXPECTED = {"AI ENGINE", "AUDIO", "OS CONTROLS", "VISION", "MEMORY", "APP CATALOG"}
+    EXPECTED = ["AI ENGINE", "AUDIO", "OS CONTROLS", "VISION", "MEMORY", "APP CATALOG"]
 
     def test_all_six_rows_in_order(self):
         from core.startup_health import collect
@@ -172,7 +172,7 @@ class StartupHealthTests(unittest.TestCase):
             self.assertTrue(row["detail"].strip())
 
     def test_summary_shape(self):
-        from core.startup_health import summary
+        from core.startup_health import collect, summary
         state, detail = summary(collect())
         self.assertIn(state, {"READY", "LIMITED"})
         self.assertTrue(detail.strip())
