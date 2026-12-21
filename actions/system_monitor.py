@@ -3,8 +3,11 @@ System Monitor — background metric checks with voice alert support.
 Zero subprocess calls on all platforms — uses ctypes/pynvml/psutil/wmi only.
 """
 import ctypes
+import json
 import platform
+import threading
 import time
+from pathlib import Path
 
 import psutil
 
@@ -110,7 +113,23 @@ def _get_cpu_temp() -> float:
     return -1.0
 
 
-def get_system_status() -> dict:
+_STATUS_CACHE: dict | None = None
+_STATUS_CACHE_AT = 0.0
+_STATUS_LOCK = threading.Lock()
+
+
+def _status_cache_seconds() -> float:
+    """MARK 100 R3: cache window for status snapshots, 0 disables (config
+    "mark100": {"system_status_cache_seconds": N})."""
+    try:
+        base = Path(__file__).resolve().parent.parent
+        cfg = json.loads((base / "config" / "api_keys.json").read_text(encoding="utf-8"))
+        return max(0.0, float(((cfg.get("mark100") or {}).get("system_status_cache_seconds", 5))))
+    except Exception:
+        return 5.0
+
+
+def _compute_system_status() -> dict:
     """Snapshot of current system metrics for the system_status tool."""
     cpu  = psutil.cpu_percent(interval=0.2)
     ram  = psutil.virtual_memory()
@@ -132,6 +151,23 @@ def get_system_status() -> dict:
         "uptime":        f"{uptime_h}h {uptime_m}m",
         "process_count": len(psutil.pids()),
     }
+
+
+def get_system_status() -> dict:
+    """Cached wrapper (MARK 100 R3): a burst of status asks costs one probe,
+    not one per ask. Config "mark100": {"system_status_cache_seconds": N}, 0 disables."""
+    global _STATUS_CACHE, _STATUS_CACHE_AT
+    ttl = _status_cache_seconds()
+    now = time.monotonic()
+    if ttl > 0:
+        with _STATUS_LOCK:
+            if _STATUS_CACHE is not None and now - _STATUS_CACHE_AT < ttl:
+                return dict(_STATUS_CACHE)
+    snapshot = _compute_system_status()
+    if ttl > 0:
+        with _STATUS_LOCK:
+            _STATUS_CACHE, _STATUS_CACHE_AT = dict(snapshot), time.monotonic()
+    return dict(snapshot)
 
 
 class SystemMonitor:

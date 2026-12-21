@@ -178,3 +178,41 @@ class StartupHealthTests(unittest.TestCase):
         state, detail = summary(collect())
         self.assertIn(state, {"READY", "LIMITED"})
         self.assertTrue(detail.strip())
+
+
+class SystemStatusCacheTests(unittest.TestCase):
+    """MARK 100 R3: a burst of status asks costs one probe."""
+
+    def test_status_cache(self):
+        import sys, types
+        try:
+            import psutil  # noqa: F401
+        except ImportError:
+            stub = types.ModuleType("psutil")
+            stub.cpu_percent = lambda interval=0: 10.0
+            vm = types.SimpleNamespace(percent=40.0, used=1, total=2)
+            stub.virtual_memory = lambda: vm
+            stub.boot_time = lambda: 0.0
+            stub.pids = lambda: []
+            sys.modules["psutil"] = stub
+        import actions.system_monitor as sm
+        sm._STATUS_CACHE = None
+        calls = {"n": 0}
+        orig = sm._compute_system_status
+
+        def counted():
+            calls["n"] += 1
+            return orig()
+
+        sm._compute_system_status = counted
+        try:
+            a = sm.get_system_status()
+            b = sm.get_system_status()
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(a, b)
+            sm._status_cache_seconds = lambda: 0.0
+            sm.get_system_status()
+            self.assertEqual(calls["n"], 2)
+        finally:
+            sm._compute_system_status = orig
+            sm._STATUS_CACHE = None

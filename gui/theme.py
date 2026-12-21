@@ -85,7 +85,7 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LVIII 100 R2"
+APP_VERSION  = "MARK LVIII 100 R3"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
@@ -133,6 +133,34 @@ _HUE_LINKED = (
 _PALETTE_DEFAULTS: dict[str, str] = {k: getattr(C, k) for k in _HUE_LINKED}
 
 DEFAULT_UI_COLOR = _PALETTE_DEFAULTS["PRI"]
+
+# ── MARK 100 R3: the C.Y.B.E.R HUD skin ─────────────────────────────────────
+# config/api_keys.json → "mark100": {"hud_skin": "cyber"} (the default) deepens
+# the background and brightens the panel borders toward the C.Y.B.E.R HUD look.
+# "classic" keeps the stock Mark LVIII palette. The skin is applied to the
+# palette DEFAULTS before any accent re-derivation, so picking an accent colour
+# still hue-shifts the whole theme on top of it, design ratios preserved.
+
+def _apply_hud_skin() -> None:
+    try:
+        _cfg = (_read_full_config() or {}).get("mark100") or {}
+        _skin = str(_cfg.get("hud_skin", "cyber") or "cyber").strip().lower()
+    except Exception:
+        _skin = "cyber"
+    if _skin in ("classic", "stock", "off"):
+        return
+    _CYBER = {
+        "BG": "#000308", "PANEL": "#000a12", "PANEL2": "#000c16",
+        "BORDER": "#0e3c54", "BORDER_B": "#1e6c8e", "BORDER_A": "#11496a",
+        "DARK": "#000a10", "BAR_BG": "#01131d",
+    }
+    for _k, _v in _CYBER.items():
+        if _k in _PALETTE_DEFAULTS:
+            _PALETTE_DEFAULTS[_k] = _v
+            setattr(C, _k, _v)
+
+
+_apply_hud_skin()
 
 
 def apply_ui_accent(accent_hex: str) -> bool:

@@ -9,6 +9,8 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## 🚀 MARK 100 addon (this fork)
 
+**R3 (2026-12-21):** a C.Y.B.E.R HUD skin (config `"mark100": {"hud_skin": "cyber"}`, the default; `"classic"` reverts) — deeper background, brighter panel borders; an accent colour still re-themes on top of it. System status asks inside 5 seconds answer from one snapshot (`"system_status_cache_seconds"`, 0 disables).
+
 **R2 (2026-12-21):** the six startup readiness checks now run all at once (the report waits for the slowest one instead of the sum of all six, 15s stall guard each), and the calculator converts data sizes (kb/mb/gb/tb plus binary KiB/MiB/GiB/TiB) and time spans (msec/s/min/h/days/weeks) on top of its existing units.
 
 Speed and accuracy additions on top of Mark LVIII:

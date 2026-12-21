@@ -1,5 +1,13 @@
 # Fork changelog
 
+## MARK 100 addon R3 — 2026-12-21
+
+- **C.Y.B.E.R HUD skin.** `gui/theme.py` now ships a skin pass toward the C.Y.B.E.R HUD look: deeper background, brighter panel borders. It is the default (`config/api_keys.json` → `"mark100": {"hud_skin": "cyber"}`); set `"hud_skin": "classic"` to go back to the stock Mark LVIII palette. The skin rewrites the palette defaults before any accent re-derivation, so picking an accent colour still hue-shifts the whole theme on top of it.
+- **Status snapshot cache.** `actions/system_monitor.py`: rapid-fire "system status" asks inside 5 seconds answer from one probe instead of one each (`"system_status_cache_seconds"`, 0 disables).
+- **Tests:** tools/test_mark100.py now carries 13 tests, all passing.
+
+
+
 ## MARK 100 addon R2 — 2026-12-21
 
 - **Startup sweep runs in parallel.** The six readiness checks in `core/startup_health.py` used to run back to back; startup waited for the sum of their times. They now run at once in their own threads, the report waits only for the slowest one, and a check that stalls longer than 15 seconds reports CHECK FAILED instead of holding up the window.
