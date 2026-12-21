@@ -26,6 +26,18 @@ class UploadedProjectRootTests(unittest.TestCase):
             self.assertEqual(inferred, root)
             self.assertEqual(problem, "")
 
+    def test_infers_html_and_css_project_sources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            html = root / "index.html"
+            css = root / "style.css"
+            html.touch()
+            css.touch()
+            inferred, problem = dev_agent._uploaded_project_root(
+                [str(html), str(css)])
+            self.assertEqual(inferred, root)
+            self.assertEqual(problem, "")
+
     def test_refuses_ambiguous_source_folders(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -75,6 +87,22 @@ class ReferenceInputTests(unittest.TestCase):
             self.assertEqual(len(parts), 1)
             self.assertIn("mock.png", context)
 
+    def test_selected_project_text_is_skipped_only_if_scan_included_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            selected = project / "large.md"
+            selected.write_text("A" * (dev_agent._MAX_FILE_CHARS + 100),
+                                encoding="utf-8")
+
+            context, _ = dev_agent._reference_inputs(
+                [str(selected)], project_dir=project, included_project_texts=set())
+            self.assertIn("A" * 100, context)
+
+            included, _ = dev_agent._reference_inputs(
+                [str(selected)], project_dir=project,
+                included_project_texts={"large.md"})
+            self.assertEqual(included, "")
+
     def test_scan_is_ordered_and_does_not_read_protected_secrets(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -123,6 +151,32 @@ class MultimodalPlanningTests(unittest.TestCase):
 
         self.assertEqual(plan["summary"], "Update the UI")
         self.assertIs(captured[0][1], image_part)
+
+    def test_explicit_folder_and_build_ignore_root_inference(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            left, right = root / "left", root / "right"
+            left.mkdir()
+            right.mkdir()
+            (left / "a.py").touch()
+            (right / "b.py").touch()
+            uploaded = [str(left / "a.py"), str(right / "b.py")]
+
+            with patch.object(dev_agent, "_start_improve",
+                              return_value="improving") as start_improve:
+                self.assertEqual(dev_agent.dev_agent({
+                    "mode": "improve", "folder": str(root),
+                    "description": "change it", "_uploaded_files": uploaded,
+                }), "improving")
+                start_improve.assert_called_once()
+
+            with patch.object(dev_agent, "_start_build",
+                              return_value="building") as start_build:
+                self.assertEqual(dev_agent.dev_agent({
+                    "mode": "build", "description": "build something",
+                    "_uploaded_files": uploaded,
+                }), "building")
+                start_build.assert_called_once()
 
 
 class FileDropZoneTests(unittest.TestCase):
