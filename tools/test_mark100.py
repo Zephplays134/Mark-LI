@@ -37,6 +37,13 @@ class CalculatorTests(unittest.TestCase):
         self.assertTrue(self.run_calc("60 mph in kmh").endswith("= 96.56064"))
         self.assertTrue(self.run_calc("1 gallon to liters").endswith("= 3.785412"))
 
+    def test_data_and_time_units(self):
+        self.assertEqual(self.run_calc("2 gb to mb"), "2 gb to mb = 2000")
+        self.assertEqual(self.run_calc("3 hours to min"), "3 hours to min = 180")
+        self.assertEqual(self.run_calc("90 min to h"), "90 min to h = 1.5")
+        self.assertEqual(self.run_calc("5000 msec to s"), "5000 msec to s = 5")
+        self.assertEqual(self.run_calc("2 weeks to days"), "2 weeks to days = 14")
+
     def test_dates(self):
         self.assertEqual(self.run_calc("days between 2026-12-24 and 2027-01-02"),
                          "days between 2026-12-24 and 2027-01-02 = 9")
@@ -150,3 +157,24 @@ class CompareParallelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartupHealthTests(unittest.TestCase):
+    """The MARK 100 R2 parallel readiness sweep."""
+
+    EXPECTED = {"AI ENGINE", "AUDIO", "OS CONTROLS", "VISION", "MEMORY", "APP CATALOG"}
+
+    def test_all_six_rows_in_order(self):
+        from core.startup_health import collect
+        rows = collect()
+        self.assertEqual(len(rows), 6)
+        self.assertEqual([r["name"] for r in rows], list(self.EXPECTED))
+        for row in rows:
+            self.assertIn(row["state"], {"READY", "LIMITED", "NEEDS SETUP", "NO DEVICES", "CHECK FAILED", "EMPTY"})
+            self.assertTrue(row["detail"].strip())
+
+    def test_summary_shape(self):
+        from core.startup_health import summary
+        state, detail = summary(collect())
+        self.assertIn(state, {"READY", "LIMITED"})
+        self.assertTrue(detail.strip())

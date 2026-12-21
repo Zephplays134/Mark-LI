@@ -99,6 +99,13 @@ _VOLUME = {"ml": 0.001, "l": 1.0, "gal": 3.785411784, "qt": 0.946352946,
            "pt": 0.473176473, "cup": 0.2365882365, "floz": 0.0295735295625}
 # Speed is kept in km/h base units; m/s multiplies by 3.6 into it.
 _SPEED = {"kmh": 1.0, "kph": 1.0, "mph": 1.609344, "ms": 3.6, "knot": 1.852}
+# MARK 100 R2: data sizes (decimal bytes; the *iB spellings are binary) and
+# time spans. "ms" stays meters-per-second (speed wins); milliseconds are
+# spelled "msec" so the two never collide.
+_DATA = {"kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
+         "kib": 1024.0, "mib": 1048576.0, "gib": 1073741824.0, "tib": 1099511627776.0}
+_TIME = {"msec": 0.001, "s": 1.0, "min": 60.0, "h": 3600.0,
+         "day": 86400.0, "week": 604800.0, "ms": 3.6}
 _TEMP = {"c": 1.0, "f": 1.0, "k": 1.0}   # lookup keys only; conversion is its own function
 
 _UNIT_ALIASES = {
@@ -115,6 +122,14 @@ _UNIT_ALIASES = {
     "pint": "pt", "pints": "pt", "cups": "cup", "ouncefluid": "floz",
     "celsius": "c", "fahrenheit": "f", "kelvin": "k",
     "kilometersperhour": "kmh", "milesperhour": "mph", "knots": "knot",
+    # MARK 100 R2: data sizes and time spans
+    "kilobytes": "kb", "megabytes": "mb", "gigabytes": "gb", "terabytes": "tb",
+    "kibibytes": "kib", "mebibytes": "mib", "gibibytes": "gib", "tebibytes": "tib",
+    "seconds": "s", "second": "s", "sec": "s", "secs": "s",
+    "minutes": "min", "minute": "min", "mins": "min",
+    "hours": "h", "hour": "h", "hrs": "h",
+    "days": "day", "weeks": "week",
+    "milliseconds": "msec", "millisecond": "msec", "msecs": "msec",
 }
 
 
@@ -147,7 +162,7 @@ def _try_units(expr: str) -> float | None:
     if source_unit and target_unit:
         return _convert_temperature(value, source_unit, target_unit)
 
-    for table in (_LENGTH, _MASS, _VOLUME, _SPEED):
+    for table in (_LENGTH, _MASS, _VOLUME, _DATA, _TIME, _SPEED):
         source_key, target_key = _unit(source_token, table), _unit(target_token, table)
         if source_key and target_key:
             return value * table[source_key] / table[target_key]

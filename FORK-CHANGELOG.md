@@ -1,5 +1,14 @@
 # Fork changelog
 
+## MARK 100 addon R2 — 2026-12-21
+
+- **Startup sweep runs in parallel.** The six readiness checks in `core/startup_health.py` used to run back to back; startup waited for the sum of their times. They now run at once in their own threads, the report waits only for the slowest one, and a check that stalls longer than 15 seconds reports CHECK FAILED instead of holding up the window.
+- **Calculator speaks data and time.** `actions/calculator.py` now converts data sizes (kb/mb/gb/tb, decimal, plus KiB/MiB/GiB/TiB binary) and time spans (msec/s/min/h/days/weeks). "2 gb to mb", "3 hours to min" and friends are exact on-device. Milliseconds are spelled "msec" so they never collide with m/s (speed).
+- **Tests:** tools/test_mark100.py now carries 12 tests, all passing.
+- R1 (2026-12-20) below.
+
+
+
 Changes this fork (Zephplays134/Mark-LI) carries on top of the upstream Mark
 LVIII release. The upstream app itself is described in readme.md.
 

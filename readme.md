@@ -9,6 +9,8 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## 🚀 MARK 100 addon (this fork)
 
+**R2 (2026-12-21):** the six startup readiness checks now run all at once (the report waits for the slowest one instead of the sum of all six, 15s stall guard each), and the calculator converts data sizes (kb/mb/gb/tb plus binary KiB/MiB/GiB/TiB) and time spans (msec/s/min/h/days/weeks) on top of its existing units.
+
 Speed and accuracy additions on top of Mark LVIII:
 
 * **Repeat-ask cache.** The same search asked again within a few minutes is
