@@ -155,8 +155,6 @@ class CompareParallelTests(unittest.TestCase):
             self.assertIn(f"https://x.test/{item}", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class StartupHealthTests(unittest.TestCase):
@@ -216,3 +214,7 @@ class SystemStatusCacheTests(unittest.TestCase):
         finally:
             sm._compute_system_status = orig
             sm._STATUS_CACHE = None
+
+
+if __name__ == "__main__":
+    unittest.main()
