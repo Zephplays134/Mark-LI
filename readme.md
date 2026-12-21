@@ -7,6 +7,25 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ---
 
+## 🚀 MARK 100 addon (this fork)
+
+Speed and accuracy additions on top of Mark LVIII:
+
+* **Repeat-ask cache.** The same search asked again within a few minutes is
+  answered instantly from a small local cache — no network round trip, and
+  repeated asks stop burning the grounding quota. Raw DuckDuckGo results are
+  kept about ten minutes, so the rate-limit budget goes to fresh questions.
+* **Parallel comparisons.** *Compare X, Y and Z* fetches every item's results
+  at the same time instead of one after another — three items now take as
+  long as the slowest one.
+* **Exact calculator tool.** Arithmetic, percentages, unit conversions and
+  date differences are computed on-device, instantly and exactly — no
+  in-head arithmetic, no rounding slips. `core/prompt.txt` routes every
+  numeric request to it.
+* **Knobs.** An optional `mark100` section in `config/api_keys.json`:
+  `answer_cache_minutes` (default 2) and `search_cache_minutes` (default 10).
+  `0` disables either. Nothing else changes.
+
 ## ✨ Overview
 
 Mark LVII gave the assistant work that carries on while you are not watching.

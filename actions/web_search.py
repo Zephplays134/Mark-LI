@@ -3,6 +3,7 @@ import json
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # ── Gemini grounding quota circuit breaker ────────────────────────────────────
@@ -78,6 +79,62 @@ def _get_api_key() -> str:
         return json.load(f)["gemini_api_key"]
 
 
+# ── MARK 100 addon: repeat-ask caches ──────────────────────────────────────────
+# The same question asked twice in one session should not cost a network trip
+# twice. Two small caches, both thread-safe and bounded:
+#   _answer_cache  — the tool's finished answers, a couple of minutes (a repeat
+#                    inside that window is instant and burns no grounding quota)
+#   _SEARCH_CACHE  — raw DuckDuckGo results, about ten minutes (saves the
+#                    rate-limit budget for fresh questions)
+# Both are off with a 0 value; the defaults live in _mark100_settings().
+_ANSWER_CACHE: dict[tuple, tuple[float, str]] = {}
+_SEARCH_CACHE: dict[tuple, tuple[float, list]] = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_MAX = 256
+
+
+def _mark100_settings() -> dict:
+    """Optional overrides from config/api_keys.json → "mark100": {...}."""
+    try:
+        with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
+            section = json.load(f).get("mark100")
+        return section if isinstance(section, dict) else {}
+    except Exception:
+        return {}
+
+
+def _cache_minutes(key: str, default: float) -> float:
+    raw = _mark100_settings().get(key, default)
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return default
+
+
+def _cache_get(store: dict, key: tuple, minutes: float):
+    if minutes <= 0:
+        return None
+    with _CACHE_LOCK:
+        item = store.get(key)
+        now = time.monotonic()
+        if item is None:
+            return None
+        if item[0] <= now:
+            store.pop(key, None)
+            return None
+        return item[1]
+
+
+def _cache_put(store: dict, key: tuple, minutes: float, value) -> None:
+    if minutes <= 0:
+        return
+    with _CACHE_LOCK:
+        if len(store) >= _CACHE_MAX:
+            for old, _ in sorted(store.items(), key=lambda kv: kv[1][0])[:32]:
+                store.pop(old, None)
+        store[key] = (time.monotonic() + minutes * 60.0, value)
+
+
 def _gemini_search(query: str) -> str:
     if not _gemini_available():
         raise _QuotaCooldown("Gemini grounding is in quota cooldown")
@@ -128,6 +185,10 @@ def _get_ddgs():
 
 
 def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
+    cached = _cache_get(_SEARCH_CACHE, ("text", query, max_results),
+                        _cache_minutes("search_cache_minutes", 10))
+    if cached is not None:
+        return cached
     DDGS = _get_ddgs()
     results = []
     try:
@@ -140,11 +201,18 @@ def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
                 })
     except Exception as e:
         print(f"[WebSearch] ⚠️ DDG text() failed: {e}")
+    if results:
+        _cache_put(_SEARCH_CACHE, ("text", query, max_results),
+                   _cache_minutes("search_cache_minutes", 10), results)
     return results
 
 
 def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
     """DDG news search — returns actual articles, not website homepages."""
+    cached = _cache_get(_SEARCH_CACHE, ("news", query, max_results),
+                        _cache_minutes("search_cache_minutes", 10))
+    if cached is not None:
+        return cached
     DDGS = _get_ddgs()
     results = []
     try:
@@ -162,10 +230,17 @@ def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
     # instead of raising.
     if not results:
         results = _ddg_search(query, max_results=max_results)
+    if results:
+        _cache_put(_SEARCH_CACHE, ("news", query, max_results),
+                   _cache_minutes("search_cache_minutes", 10), results)
     return results
 
 
 def _ddg_images(query: str, max_results: int = 12) -> list[dict]:
+    cached = _cache_get(_SEARCH_CACHE, ("images", query, max_results),
+                        _cache_minutes("search_cache_minutes", 10))
+    if cached is not None:
+        return cached
     DDGS = _get_ddgs()
     out = []
     try:
@@ -177,6 +252,9 @@ def _ddg_images(query: str, max_results: int = 12) -> list[dict]:
                                 "image": r.get("image", "")})
     except Exception as e:
         print(f"[WebSearch] ⚠️ DDG images() failed: {e}")
+    if out:
+        _cache_put(_SEARCH_CACHE, ("images", query, max_results),
+                   _cache_minutes("search_cache_minutes", 10), out)
     return out
 
 
@@ -359,12 +437,17 @@ def _compare(items: list[str], aspect: str) -> str:
     except Exception as e:
         _log_gemini_failure("Gemini compare", e)
 
+    # MARK 100 addon: every item's results are fetched at the same time, not
+    # one after another — three items now take as long as the slowest one.
     all_results: dict[str, list] = {}
-    for item in items:
-        try:
-            all_results[item] = _ddg_search(f"{item} {aspect}", max_results=3)
-        except Exception:
-            all_results[item] = []
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(items)))) as pool:
+        futures = {item: pool.submit(_ddg_search, f"{item} {aspect}", 3)
+                   for item in items}
+        for item in items:
+            try:
+                all_results[item] = futures[item].result(timeout=20)
+            except Exception:
+                all_results[item] = []
 
     lines = [f"Comparison — {aspect.upper()}", "─" * 40]
     for item in items:
@@ -405,6 +488,15 @@ def web_search(
 
     print(f"[WebSearch] 🔍 mode={mode!r}  query={query!r}")
 
+    # MARK 100 addon: a question asked again a moment later is answered
+    # instantly from the repeat-ask cache, and costs no grounding quota.
+    cache_key = (mode, query, tuple(items or ()), aspect)
+    cached = _cache_get(_ANSWER_CACHE, cache_key,
+                        _cache_minutes("answer_cache_minutes", 2))
+    if cached is not None:
+        print("[WebSearch] ⚡ answered from the repeat-ask cache")
+        return outcome.untrusted("web", cached)
+
     try:
         if mode == "compare" and items:
             found = _compare(items, aspect)
@@ -421,6 +513,9 @@ def web_search(
         print(f"[WebSearch] ❌ All backends failed: {e}")
         return outcome.failed("web_search", f"the search failed: {e}",
                               query=query or ", ".join(items))
+
+    _cache_put(_ANSWER_CACHE, cache_key,
+               _cache_minutes("answer_cache_minutes", 2), found)
 
     # EVERYTHING BELOW THIS LINE WAS WRITTEN BY STRANGERS.
     #
