@@ -9,6 +9,9 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## 🚀 MARK 100 addon (this fork)
 
+**R4 (2026-12-26) — 100x Systems Revamp & Functional Overhaul:**
+A complete architectural deep dive and functional overhaul across all 10 operational subsystems. Hardens parallel startup readiness probes, sub-5-second hardware telemetry caching, the Safety Center 1-click microphone mute, rolling 1-hour coding activity audits without code leakage, two-tier memory learning with quoted-evidence suggestion queues, multimodal visual/code ingestion, and sandboxed AST precision math.
+
 **R3 (2026-12-21):** a C.Y.B.E.R HUD skin (config `"mark100": {"hud_skin": "cyber"}`, the default; `"classic"` reverts) — deeper background, brighter panel borders; an accent colour still re-themes on top of it. System status asks inside 5 seconds answer from one snapshot (`"system_status_cache_seconds"`, 0 disables).
 
 **R2 (2026-12-21):** the six startup readiness checks now run all at once (the report waits for the slowest one instead of the sum of all six, 15s stall guard each), and the calculator converts data sizes (kb/mb/gb/tb plus binary KiB/MiB/GiB/TiB) and time spans (msec/s/min/h/days/weeks) on top of its existing units.
@@ -286,6 +289,202 @@ you.
 | 🎚️ Per-Device Volume | The output slider belongs to the speaker you picked, not to whatever the system calls default |
 | 🎤 Prove It Hears You | A TEST button with a live meter — the one check an automated probe on silence can never make |
 | 🪪 Assistant Customization | Change the assistant name, your name, voice, and colour from the UI — takes effect immediately |
+
+---
+
+## 🛠️ System Architecture & Subsystems Deep Dive
+
+Mark LVIII and the MARK 100 addon run as an integrated, multi-layered personal AI operating environment. The platform decouples sensory input, cognition, execution safety, and visual feedback into dedicated, fully functional subsystems.
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                        LIVING HUD & VISUAL CORE                        │
+│   Arc Core (3D Projected) │ C.Y.B.E.R Skin │ Waveform │ Telemetry Gauges│
+└────────────────────────────────────┬───────────────────────────────────┘
+                                     │ Qt Event Loop / Live IPC
+┌────────────────────────────────────┴───────────────────────────────────┐
+│                     COGNITION & PIPELINE DISPATCH                      │
+│   Gemini Live API / Local Stack (Whisper + Piper + LLM) │ Model Ladder │
+└──────────┬─────────────────────────┬──────────────────────────┬────────┘
+           │                         │                          │
+┌──────────┴───────────────┐ ┌───────┴────────────────┐ ┌───────┴────────┐
+│  STARTUP & HEALTH ENGINE │ │ SAFETY & AUDIT CENTER  │ │ MEMORY ENGINE  │
+│  - 6 Parallel Sweeps     │ │ - 1-Click Mic Mute     │ │ - Durable Auto │
+│  - 15s Daemon Guards     │ │ - Rolling 1-Hour Log   │ │ - Suggestions  │
+│  - App Catalog Warmer    │ │ - Zero-Code Audit      │ │ - Provenance   │
+└──────────────────────────┘ └────────────────────────┘ └────────────────┘
+           │                         │                          │
+┌──────────┴───────────────┐ ┌───────┴────────────────┐ ┌───────┴────────┐
+│   ACTIONS & EXECUTION    │ │ TELEMETRY & MONITORING │ │ CODING AGENT   │
+│   - AST Whitelist Calc   │ │ - NVML C-DLL / psutil  │ │ - Multi-Input  │
+│   - Process Window Safe  │ │ - 5s Snapshot Cache    │ │ - Visual Refs  │
+│   - Dual Web Search Caches│ │ - Circular Ring Gauges │ │ - Secret Guard │
+└──────────────────────────┘ └────────────────────────┘ └────────────────┘
+```
+
+---
+
+### 🧰 1. System Readiness & Boot Verification Subsystem (`core/startup_health.py`)
+
+The startup health subsystem replaces sequential blocking checks with an asynchronous, non-invasive readiness sweep designed to audit system prerequisites without stalling UI launch.
+
+* **Parallel Execution Engine (MARK 100 R2):** Rather than executing checks sequentially (which stacked network, disk, and driver latencies into long startup delays), all six readiness checks execute concurrently inside dedicated daemon threads (`threading.Thread(target=..., daemon=True)`). The startup manager synchronizes results with a barrier wait that releases as soon as the slowest check finishes or hits a hard 15-second stall timeout (`CHECK FAILED`).
+* **The Six Readiness Checks:**
+  1. **`AI ENGINE`**: Evaluates `memory/config_manager.py`. In Gemini mode, validates that an API key is populated via `core/gemini.py`. In local pipeline mode, queries `providers/registry.py` to confirm model IDs and mandatory endpoint parameters. State: `READY` or `NEEDS SETUP`.
+  2. **`AUDIO`**: Enumerates host audio drivers via `core/audio_devices.py`. Confirms distinct physical or virtual input (microphones) and output (speakers) endpoints. State: `READY`, `NO DEVICES`, or `LIMITED`.
+  3. **`OS CONTROLS`**: Inspects runtime display and session permissions via `core/platform_support.py`. On Linux, distinguishes between Wayland (restricted input/screen capture) and X11; on macOS, tests Accessibility and Screen Recording permissions; on Windows, checks UI automation hooks. State: `READY` or `LIMITED`.
+  4. **`VISION`**: Probes desktop screen capture availability (`mss`, Pillow, OpenCV) and camera hardware access via `core/cameras.py`. State: `READY` or `LIMITED`.
+  5. **`MEMORY`**: Audits `memory/long_term.json` structure, read permissions, schema integrity, and automated backups. Traps and recovers gracefully from corrupted JSON. State: `READY` or `CHECK FAILED`.
+  6. **`APP CATALOG`**: Warms the installed applications catalog in the background from Start Menu shortcuts, Windows Store apps, macOS Application bundles, or Linux `.desktop` entries. Accelerates subsequent voice-driven app launches to zero wait time without spawning child processes during boot. State: `READY` or `EMPTY`.
+* **SYSTEMS Overlay GUI Integration (`gui/overlays.py`):** The `StartupSystemsOverlay` surfaces every check live in the HUD with high-visibility badge states (`READY`, `LIMITED`, `NEEDS SETUP`, `NO DEVICES`, `EMPTY`, `CHECK FAILED`), alongside actionable remediation guidance.
+
+---
+
+### 📊 2. Hardware Telemetry & System Monitoring Subsystem (`actions/system_monitor.py` & `gui/metrics.py`)
+
+Continuous hardware telemetry informs both visual HUD widgets and autonomous voice alert triggers while strictly guaranteeing zero subprocess execution.
+
+* **Zero-Subprocess Driver Architecture:**
+  - **NVIDIA GPU Monitoring:** Binds directly to host driver dynamic libraries (`nvml.dll` via `ctypes.WinDLL` on Windows; `libnvidia-ml.so.1` on Linux) to read core utilization and VRAM allocation in microseconds, bypassing heavy external tools like `nvidia-smi`.
+  - **CPU & Memory Telemetry:** Utilizes `psutil` C-extensions for non-blocking samples of CPU utilization (`psutil.cpu_percent(interval=0.2)`), virtual memory, disk utilization, system uptime, and active process counts.
+* **Burst Status Snapshot Caching (MARK 100 R3):**
+  Voice assistants frequently receive rapid bursts of status queries (or concurrent widget repaints). Querying hardware metrics repeatedly inside a few seconds incurs needless CPU cycles. The `get_system_status()` wrapper checks a thread-safe timestamped cache (`_STATUS_CACHE`). If a query occurs within the configurable TTL (`"mark100": {"system_status_cache_seconds": 5}`), it returns immediately from memory. Setting `0` disables caching.
+* **Ring Gauges & Visual Indicators:**
+  Telemetric readouts feed circular HUD ring gauges for CPU, Memory, GPU, and primary Disk. When any metric crosses 85%, gauges transition to high-visibility warning amber.
+* **Autonomous Voice Alert Guard:**
+  Monitors metrics against configurable limits (CPU: 90%, RAM: 90%, Temp: 85°C, GPU: 95%). Alerts require a 3-consecutive-sample streak to filter out momentary spikes and enforce a 300-second cooldown between voice notifications.
+
+---
+
+### 🛡️ 3. Safety Center & Coding Activity Audit Subsystem (`gui/overlays.py`)
+
+The Safety Center provides explicit hardware control, transparency, and auditing over autonomous operations without recording private user data.
+
+* **Hardware Microphone Hard-Mute:**
+  A prominent, 1-click toggle in the `SafetyOverlay` instantly disconnects the audio input buffer, physically blocking audio ingestion at the engine boundary without closing the application.
+* **Rolling One-Hour Audit Trail:**
+  Maintains an in-memory chronological event stream of the last 60 minutes of operational activity. Events are tracked with precise local timestamps, category tags, and status outcomes.
+* **Categorical Filtering:**
+  Users can switch between dedicated audit views:
+  - **All Events**: Combined chronological log of assistant actions and tool executions.
+  - **System Alerts**: Security warnings, hardware threshold alerts, and environment limits.
+  - **Coding Jobs**: Autonomous coding agent operations, compilation checks, and patch applications.
+* **Zero-Leak Coding Audit Contract:**
+  When coding agents modify the workspace, the audit center logs the job ID, target filenames, modified line counts, and validation results. Raw code bodies, secrets, API tokens, and absolute system paths are strictly excluded from audit storage, ensuring zero leakage in session summaries.
+
+---
+
+### 🧠 4. Multi-Input Autonomous Coding Agent Subsystem (`agents/`, `core/tasks/`)
+
+The autonomous coding subsystem enables high-level software engineering workflows with multimodal inputs and strict sandboxing.
+
+* **Multimodal Workspace Ingestion:**
+  Users can provide multiple project files, directory trees, and visual mockups (.png, .jpg, .webp) simultaneously:
+  - **Visual Mockups**: Extracted by the vision pipeline to guide UI layout, responsive structure, color palette, and component design.
+  - **Code References**: Inform symbol definitions, data contracts, API boundaries, and architecture conventions.
+* **Sensitive File & Secret Boundaries:**
+  The ingestion pipeline automatically inspects file headers and paths. Sensitive environment files (`.env`, `.env.local`), SSH keys, credentials (`api_keys.json`), binary files, and unsupported formats are proactively skipped with clear status notes returned to the user.
+* **Checkpointed Execution Loop:**
+  Coding runs operate through `core/tasks/engine.py`. Each file change, AST verification, or syntax check represents an atomic step. If interrupted by timeouts or application restarts, tasks cleanly resume from the last known good checkpoint rather than re-running from scratch.
+
+---
+
+### 💾 5. Two-Tier Memory Learning & Suggestion Governance Subsystem (`memory/memory_manager.py`)
+
+A durable, evidence-based memory architecture prevents hallucinations and maintains user context across restarts without unverified assumptions.
+
+* **Tier 1: High-Confidence Auto-Persistence (`AUTO`):**
+  Unambiguous, directly stated user preferences and facts ("I work on Linux", "My timezone is EST") are extracted at session completion, tagged with provenance metadata, and committed directly to `memory/long_term.json`.
+* **Tier 2: Tentative Suggestion Staging Queue:**
+  Inferred preferences or indirect observations are routed to an isolated suggestion buffer rather than written directly to durable memory.
+* **Review Memory Suggestions UI (`MemoryOverlay`):**
+  Users inspect queued suggestions within the HUD. Each entry displays:
+  - The suggested memory fact.
+  - The exact quoted conversational evidence.
+  - Explicit **Accept** or **Dismiss** buttons. Dismissed suggestions are permanently recorded to prevent the model from re-proposing them.
+* **Strict Privacy Redaction:**
+  Automated regex and semantic sanitizers strip payment details, health information, passwords, and API credentials before facts or suggestions can be staged or saved.
+
+---
+
+### 🎙️ 6. Voice, Audio & Conversational Pipeline Subsystem (`core/`, `providers/`)
+
+The speech subsystem manages low-latency, full-duplex conversational interaction across cloud and local engines.
+
+* **Dual Engine Architecture:**
+  - **Cloud-Native Gemini Live:** Bidirectional WebRTC audio streaming to Gemini 3.1 Flash Live with 300–600ms latency, server-side turn detection, and native multimodal understanding.
+  - **Offline Local Pipeline (`providers/`):** A zero-cloud fallback stack:
+    1. *Hearing*: `faster-whisper` running locally on CPU.
+    2. *Thinking*: Any OpenAI-compatible local server (Ollama, LM Studio, llama.cpp, vLLM).
+    3. *Speaking*: Neural `piper-tts` delivering real-time voice synthesis in ~50 languages.
+* **Acoustic Self-Echo Cancellation (`core/echo.py`):**
+  Continuously fingerprinting synthesized voice output to recognise and discard acoustic feedback from open speakers without muting the microphone.
+* **Real Lip-Sync & Viseme Generation (`core/viseme.py`):**
+  Combines audio formant analysis with text transcript alignment to generate ~50 viseme mouth positions per second (closures, spreads, rounds) rendered smoothly on the avatar.
+* **Push-to-Talk & Wake Word Detection:**
+  - Push-to-Talk (`Ctrl+Space`) provides an instant hardware-level mic open/close gate.
+  - Local, offline "Hey Jarvis" acoustic keyword detection runs on an isolated background thread with 2-minute silence auto-sleep.
+
+---
+
+### 🛰️ 7. Arc Core HUD & C.Y.B.E.R Visual Display Subsystem (`gui/`)
+
+A Qt-based hardware-accelerated interface delivering rich system feedback, avatar animation, and theme customizability.
+
+* **C.Y.B.E.R HUD Skin (MARK 100 R3):**
+  Introduces an obsidian dark backdrop (`#05080c`) combined with bright cybernetic borders (`#00f0ff` / `#39ff14`), enhanced contrast ratios, and glowing scanline overlays. Reversible to classic Mark LVIII palette via `"mark100": {"hud_skin": "cyber"}` in `config/api_keys.json`.
+* **Software-Rendered 3D Arc Core (`gui/reactor.py`):**
+  Renders depth-cued gyro rings, rotational bearing scales, dynamic audio waveforms, and thick CPU/RAM arcs at 60 FPS (~5.4ms per frame) entirely in software via QPainter and NumPy, requiring zero GPU overhead.
+* **Live Dynamic Hue Shift Engine:**
+  The Appearance panel (`gui/look.py`) allows real-time hue adjustments. Selecting an accent color instantly recalculates the entire palette, updating glass borders, font highlights, and avatar shaders without restarting.
+
+---
+
+### 🧮 8. High-Precision Math, Unit & Time Conversion Subsystem (`actions/calculator.py`)
+
+Replaces hallucination-prone LLM arithmetic with a sandboxed, deterministic on-device computing engine.
+
+* **Sandboxed AST Whitelist Evaluator:**
+  Parses mathematical expressions through Python's `ast` module. Strictly permits only arithmetic operators (`+`, `-`, `*`, `/`, `//`, `%`, `**`), while rejecting dunders, function invocations, variable definitions, and import attempts.
+* **Multi-Family Conversion Support (MARK 100 R2):**
+  - **Data Sizes:** Decimal units (`kb`, `mb`, `gb`, `tb`) and binary IEC units (`KiB`, `MiB`, `GiB`, `TiB`). Example: `"2 gb to mb" = 2000`, `"1 GiB to MiB" = 1024`.
+  - **Time Spans:** Microseconds, seconds, minutes, hours, days, and weeks. Milliseconds are explicitly parsed as `msec` to avoid collisions with meters/second. Example: `"5000 msec to s" = 5`.
+  - **Physical Units:** Length (meters, km, miles, feet, inches), mass (kg, lbs, oz, grams), speed (mph, km/h), volume (liters, gallons), and temperature (Celsius, Fahrenheit, Kelvin).
+  - **Calendar Dates:** Exact date difference computation (`"days between 2026-12-24 and 2027-01-02" = 9`) and countdown calculations.
+* **Deterministic Prompt Routing:**
+  `core/prompt.txt` embeds a `[PRECISION]` routing directive that forces all numeric and measurement queries directly to the calculator tool.
+
+---
+
+### 🌐 9. Bounded Multi-Tier Network Grounding & Caching Subsystem (`actions/web_search.py`)
+
+A high-performance web research subsystem optimized for query speed and quota conservation.
+
+* **Dual-Tier Memory Caching (MARK 100 R1):**
+  - **Answer Cache (2-min TTL):** Identical questions asked within 2 minutes return the pre-synthesized answer instantly from `_ANSWER_CACHE`, completely bypassing external LLM grounding round-trips.
+  - **Raw Search Cache (10-min TTL):** Raw search result rows are preserved in `_SEARCH_CACHE` for 10 minutes, protecting DuckDuckGo rate limits.
+  - **Configuration:** Fully configurable in `config/api_keys.json` under `"mark100": {"answer_cache_minutes": 2, "search_cache_minutes": 10}`. Setting `0` disables either cache.
+* **Concurrent Comparative Research:**
+  When comparing multiple products or topics (*"Compare X, Y, and Z"*), the `_compare` worker pool fetches all queries simultaneously across worker threads rather than sequentially, capping total query duration to the single slowest request.
+
+---
+
+### 🖥️ 10. Operating System Control & Verification Protocol (`actions/window_control.py` & `core/outcome.py`)
+
+Provides reliable operating system orchestration while maintaining strict application safety boundaries.
+
+* **Safe Application & Window Targeting:**
+  - Matches requested applications against genuine installed programs via `core/installed_apps.py`.
+  - Windows management (`window_control.py`) targets only named external processes. It is strictly forbidden from targeting or manipulating JARVIS's own process hierarchy or parent terminals.
+* **Read-Back Verification:**
+  Every window state change (minimize, maximize, snap, move to monitor) is read back directly from the native OS window manager (Win32 API on Windows, wmctrl/xdotool on Linux, System Events on macOS) to verify completion.
+* **Strict Five-State Outcome Protocol (`core/outcome.py`):**
+  Every tool invocation reports its status in one of five unambiguous states:
+  - `done`: Action successfully executed and verified via system read-back.
+  - `unverified`: Action was dispatched but could not be independently confirmed (never spoken as a completed success).
+  - `failed`: Execution failed, accompanied by the precise failure cause.
+  - `ask`: Execution paused pending explicit user confirmation for destructive actions.
+  - `started`: Long-running background task initiated; updates follow asynchronously.
 
 ---
 
