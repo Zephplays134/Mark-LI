@@ -53,7 +53,8 @@ class CalculatorTests(unittest.TestCase):
         self.assertIn(f"= {expected}", reply)
 
     def test_refuses_non_math_and_unsafe_input(self):
-        for expression in ("hello", "__import__('os')", "open('/etc/passwd')",
+        for expression in ("hello", "__import__('os')",
+                           "open('/etc/passwd')",
                            "__builtins__"):
             reply = self.run_calc(expression)
             self.assertTrue(reply.startswith("Could not compute"), reply)
@@ -156,7 +157,6 @@ class CompareParallelTests(unittest.TestCase):
 
 
 
-
 class StartupHealthTests(unittest.TestCase):
     """The MARK 100 R2 parallel readiness sweep."""
 
@@ -218,3 +218,160 @@ class SystemStatusCacheTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── R4: world clock ──────────────────────────────────────────────────────────
+
+from datetime import datetime, timezone
+import re
+
+from actions import world_clock
+
+
+def _at_utc():
+    # A mid-January afternoon: every big city sits on standard time, so the
+    # same answer is expected from both the zone-data path and the fallback.
+    return datetime(2027, 1, 15, 14, 30, tzinfo=timezone.utc)
+
+
+def _city_hour(text):
+    m = re.search(r"(\d{1,2}):(\d{2}) ([AP]M)", text)
+    hour = int(m.group(1)) % 12
+    if m.group(3) == "PM":
+        hour += 12
+    return hour, int(m.group(2))
+
+
+class WorldClockTests(unittest.TestCase):
+    def test_time_in_city_uses_zone_data(self):
+        reply = world_clock.world_clock({"expression": "time in tokyo"})
+        self.assertIn("Tokyo", reply)
+        self.assertIn("UTC+9", reply)
+
+    def test_convert_is_exact_with_zone_data(self):
+        reply = world_clock.world_clock({"expression": "9am new york to london"})
+        self.assertIn("9am in New York is 2:00 PM in London", reply)
+
+    def test_convert_half_hour_zone(self):
+        reply = world_clock.world_clock({"expression": "9:30pm mumbai to dubai"})
+        # Mumbai UTC+5:30, Dubai UTC+4:30 — a 90-minute shift back.
+        hour, minute = _city_hour(reply)
+        self.assertEqual((hour, minute), (20, 0))
+
+    def test_fallback_path_says_standard_time(self):
+        with patch.object(world_clock, "_zone_for",
+                          side_effect=lambda key: (None, world_clock._CITIES[key][1])):
+            reply = world_clock.world_clock({"expression":
+                                             "9am new york to london"})
+        self.assertIn("2:00 PM in London", reply)
+        self.assertIn("standard time", reply)
+
+    def test_difference(self):
+        reply = world_clock.world_clock(
+            {"expression": "time difference between tokyo and new york"})
+        self.assertIn("14 hours behind Tokyo", reply)
+
+    def test_difference_fallback(self):
+        with patch.object(world_clock, "_zone_for",
+                          side_effect=lambda key: (None, world_clock._CITIES[key][1])):
+            reply = world_clock.world_clock(
+                {"expression": "time difference between london and mumbai"})
+        self.assertIn("5 hours 30 minutes ahead", reply)
+        self.assertIn("standard time", reply)
+
+    def test_aliases_resolve(self):
+        self.assertEqual(world_clock._lookup("nyc"), "new york")
+        self.assertEqual(world_clock._lookup("  bombay "), "mumbai")
+
+    def test_unknown_city_refused(self):
+        reply = world_clock.world_clock({"expression": "time in atlantis"})
+        self.assertIn("Tell me a city", reply)
+
+    def test_nonsense_refused(self):
+        reply = world_clock.world_clock({"expression": "hello"})
+        self.assertIn("couldn't read", reply)
+
+    def test_parse_time(self):
+        self.assertEqual(world_clock._parse_time("9:30 pm"), (21, 30))
+        self.assertEqual(world_clock._parse_time("12am"), (0, 0))
+        self.assertEqual(world_clock._parse_time("14:30"), (14, 30))
+        self.assertIsNone(world_clock._parse_time("13:30 pm"))
+        self.assertIsNone(world_clock._parse_time("tomorrow"))
+
+
+# ── R4: study_mode and fo_bridge plugins ─────────────────────────────────────
+
+from plugins import fo_bridge, study_mode
+
+
+class StudyModeTests(unittest.TestCase):
+    def test_quiz_validation_keeps_well_formed_only(self):
+        data = {"questions": [
+            {"question": "Q1", "options": ["a", "b"], "answer": "a", "note": "n"},
+            {"question": "", "answer": "x"},           # no question text
+            {"question": "Q2", "answer": "y"},         # fine, typed answer
+            "junk",
+        ]}
+        out = study_mode._validate_quiz(data)
+        self.assertEqual([q["question"] for q in out], ["Q1", "Q2"])
+        self.assertEqual(out[0]["options"], ["a", "b"])
+        self.assertEqual(out[0]["note"], "n")
+
+    def test_grader_marks_options_exactly(self):
+        grade = study_mode._grader(
+            study_mode._validate_quiz(
+                {"questions": [{"question": "Q", "options": ["Paris", "Rome"],
+                                "answer": "Paris"}]}))
+        self.assertTrue(grade("Q", " paris "))
+        self.assertFalse(grade("Q", "Rome"))
+        self.assertIsNone(grade("unknown question", "Paris"))
+
+    def test_streak_keeps_on_half_or_better(self):
+        new, spoken = study_mode._bump_streak(
+            "streak=2 best=5 rounds=8 last=2026-12-20", 3, 5)
+        self.assertTrue(new.startswith("streak=3 best=5 rounds=9 last="))
+        self.assertIn("3 rounds in a row", spoken)
+
+    def test_streak_resets_below_half(self):
+        new, spoken = study_mode._bump_streak(
+            "streak=4 best=4 rounds=9 last=2026-12-20", 2, 5)
+        self.assertTrue(new.startswith("streak=0 best=4 rounds=10 last="))
+        self.assertIn("resets to 0", spoken)
+
+    def test_result_recording_uses_memory(self):
+        calls = []
+        store = {"notes": {"study_streak": {"value": "streak=1 best=3 rounds=2"}}}
+
+        def remember(action, value=""):
+            if action == "load":
+                return store
+            store["notes"]["study_streak"] = {"value": value}
+            calls.append(value)
+            return f"Remembered: {value}"
+
+        reply = study_mode._record_result("3 of 5 correct", remember)
+        self.assertIn("2 rounds in a row", reply)
+        self.assertEqual(len(calls), 1)
+
+    def test_bad_result_gets_help(self):
+        self.assertIn("3 of 5", study_mode._record_result("banana"))
+
+
+class FoBridgeTests(unittest.TestCase):
+    def test_mailto_is_quoted_and_addressed(self):
+        url = fo_bridge._mailto_url("a@b.test", "Q: 1+1?", "line one & two")
+        self.assertTrue(url.startswith("mailto:a@b.test?"))
+        self.assertIn("subject=Q%3A+1%2B1%3F", url)
+        self.assertIn("body=line+one+%26+two", url)
+
+    def test_config_override_wins(self):
+        with patch.object(fo_bridge, "_mark100_settings",
+                          lambda: {"fo_email": "other@wajo.ai"}):
+            self.assertEqual(fo_bridge._fo_email(), "other@wajo.ai")
+
+    def test_default_address(self):
+        with patch.object(fo_bridge, "_mark100_settings", lambda: {}):
+            self.assertEqual(fo_bridge._fo_email(), fo_bridge.FO_EMAIL_DEFAULT)
+
+    def test_empty_message_gets_help(self):
+        self.assertIn("Tell me what to hand to Fo", fo_bridge.run({}))
