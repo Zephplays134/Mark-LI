@@ -53,8 +53,7 @@ class CalculatorTests(unittest.TestCase):
         self.assertIn(f"= {expected}", reply)
 
     def test_refuses_non_math_and_unsafe_input(self):
-        for expression in ("hello", "__import__('os')",
-                           "open('/etc/passwd')",
+        for expression in ("hello", "__import__('os')", "open('/etc/passwd')",
                            "__builtins__"):
             reply = self.run_calc(expression)
             self.assertTrue(reply.startswith("Could not compute"), reply)
@@ -154,6 +153,7 @@ class CompareParallelTests(unittest.TestCase):
         for item in ("alpha", "beta", "gamma"):
             self.assertIn(item, text)
             self.assertIn(f"https://x.test/{item}", text)
+
 
 
 
