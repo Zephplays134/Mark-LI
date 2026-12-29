@@ -64,6 +64,6 @@ Three new systems on top of R1-R3 (all stdlib, no new dependencies):
   to the user's Wajo assistant by opening a pre-filled email draft in their
   own mail program (default `pdiger12093@fo.wajo.ai`, override under
   `mark100` → `fo_email`). Nothing sends by itself; the reply lands in the
-  inbox they send it from.
+  inbox they send from.
 - Version marker: `MARK LVIII 100 R4`.
 - Tests: `python3 tools/test_mark100.py` now carries 35 tests, all passing.
