@@ -44,3 +44,26 @@ memory-learning upgrades):
 Honest note: "100x" is not a measurement anyone took. The measured-style gains
 here are: repeat asks answered without the network, comparisons fetched in
 parallel, and math computed exactly instead of predicted.
+
+## MARK 100 addon R4 — 2026-12-26
+
+Three new systems on top of R1-R3 (all stdlib, no new dependencies):
+
+- **World clock** (`actions/world_clock.py`): "time in tokyo", "time difference
+  between london and tokyo" and "9am new york to london" are now computed
+  on-device with Python's own zone data (about 70 cities and their common
+  aliases), so the model stops guessing hours. Where the machine has no zone
+  database (Windows without `tzdata`), it answers from standard offsets and
+  says so. `core/prompt.txt` carries a [TIMEZONE] block that routes every
+  time-zone question to it.
+- **Study drills** (`plugins/study_mode.py`): "quiz me on Spanish verbs"
+  builds a short quiz on the board (`player.show_quiz`), marks option
+  questions itself, and keeps a streak in long-term memory when the user
+  reports a score. Model unavailable → a spoken error, never a crash.
+- **Fo bridge** (`plugins/fo_bridge.py`): "ask Fo to ..." hands the request
+  to the user's Wajo assistant by opening a pre-filled email draft in their
+  own mail program (default `pdiger12093@fo.wajo.ai`, override under
+  `mark100` → `fo_email`). Nothing sends by itself; the reply lands in the
+  inbox they send it from.
+- Version marker: `MARK LVIII 100 R4`.
+- Tests: `python3 tools/test_mark100.py` now carries 35 tests, all passing.
