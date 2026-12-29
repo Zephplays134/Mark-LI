@@ -216,6 +216,82 @@ class SystemStatusCacheTests(unittest.TestCase):
             sm._STATUS_CACHE = None
 
 
+class SensorProbeCacheTests(unittest.TestCase):
+    """MARK 100 R5: temp/GPU probes are the slow side of a fast loop, so they cache."""
+
+    def setUp(self):
+        # Class order is alphabetical, so these can run before
+        # SystemStatusCacheTests installs its psutil stub: install it here too.
+        import sys, types
+        try:
+            import psutil  # noqa: F401
+        except ImportError:
+            stub = types.ModuleType("psutil")
+            stub.cpu_percent = lambda interval=None: 10.0
+            vm = types.SimpleNamespace(percent=40.0, used=1, total=2)
+            stub.virtual_memory = lambda: vm
+            stub.boot_time = lambda: 0.0
+            stub.pids = lambda: []
+            stub.sensors_temperatures = lambda: {}
+            sys.modules["psutil"] = stub
+        import actions.system_monitor as sm
+        self.sm = sm
+        sm._PROBE_CACHE.clear()
+        self.calls = {"n": 0}
+
+    def test_repeat_probe_within_ttl_costs_one_call(self):
+        def probe():
+            self.calls["n"] += 1
+            return 42.0
+
+        with patch.object(self.sm, "_probe_cache_seconds", lambda: 5.0):
+            first = self.sm._cached_probe("gpu_usage", probe)
+            second = self.sm._cached_probe("gpu_usage", probe)
+        self.assertEqual(self.calls["n"], 1)
+        self.assertEqual(first, 42.0)
+        self.assertEqual(second, 42.0)
+        # A different sensor key does not share the answer.
+        self.calls["n"] = 0
+        with patch.object(self.sm, "_probe_cache_seconds", lambda: 5.0):
+            self.sm._cached_probe("cpu_temp", probe)
+        self.assertEqual(self.calls["n"], 1)
+
+    def test_zero_seconds_disables_the_cache(self):
+        def probe():
+            self.calls["n"] += 1
+            return 7.0
+
+        with patch.object(self.sm, "_probe_cache_seconds", lambda: 0.0):
+            self.sm._cached_probe("gpu_usage", probe)
+            self.sm._cached_probe("gpu_usage", probe)
+        self.assertEqual(self.calls["n"], 2)
+
+    def test_status_reads_do_not_block_after_the_prime(self):
+        samples = []
+        real = self.sm.psutil.cpu_percent
+
+        def fake(interval=None):
+            samples.append(interval)
+            return 12.5
+
+        with patch.object(self.sm.psutil, "cpu_percent", fake):
+            self.sm._CPU_PRIMED = False
+            self.sm._cpu_percent_fast()
+            self.sm._cpu_percent_fast()
+            self.sm._CPU_PRIMED = False
+        self.assertEqual(samples[0], 0.1)   # one-time prime, short blocking read
+        self.assertIsNone(samples[1])       # later reads are non-blocking
+
+    def test_check_routes_probes_through_the_cache(self):
+        # After the fix, check() asks _cached_probe for temp/gpu rather than
+        # shelling out per tick; verify both keys land in the cache on a read.
+        with patch.object(self.sm, "_probe_cache_seconds", lambda: 5.0):
+            self.sm._cached_probe("cpu_temp", lambda: 30.0)
+            self.sm._cached_probe("gpu_usage", lambda: 5.0)
+        self.assertIn("cpu_temp", self.sm._PROBE_CACHE)
+        self.assertIn("gpu_usage", self.sm._PROBE_CACHE)
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -129,12 +129,73 @@ def _status_cache_seconds() -> float:
         return 5.0
 
 
+# MARK 100 R5: sensor probes are the slow side of a fast loop.
+#   _get_gpu_usage() re-initialises the NVML handle on every call, and
+#   _get_cpu_temp() on Windows builds a fresh WMI COM object per call. Both sit
+#   inside SystemMonitor.check(), which runs on a timer, so a monitoring session
+#   re-paid that setup cost every tick to read a temperature that moves on the
+#   scale of tens of seconds. Both probes now share a short TTL cache; config
+#   "mark100": {"sensor_probe_cache_seconds": N}, 0 restores probe-per-call.
+_PROBE_CACHE: dict[str, tuple[float, float]] = {}
+_PROBE_LOCK = threading.Lock()
+
+
+def _probe_cache_seconds() -> float:
+    """TTL for cached temperature / GPU readings, seconds. 0 disables."""
+    try:
+        base = Path(__file__).resolve().parent.parent
+        cfg = json.loads((base / "config" / "api_keys.json").read_text(encoding="utf-8"))
+        return max(0.0, float(((cfg.get("mark100") or {}).get("sensor_probe_cache_seconds", 5))))
+    except Exception:
+        return 5.0
+
+
+def _cached_probe(key: str, fn) -> float:
+    """Read a slow sensor through the TTL cache. Cache disabled -> straight call."""
+    ttl = _probe_cache_seconds()
+    now = time.monotonic()
+    if ttl > 0:
+        with _PROBE_LOCK:
+            hit = _PROBE_CACHE.get(key)
+            if hit is not None and now - hit[0] < ttl:
+                return hit[1]
+    value = fn()
+    if ttl > 0:
+        with _PROBE_LOCK:
+            _PROBE_CACHE[key] = (now, value)
+    return value
+
+
+_CPU_PRIMED = False
+
+
+def _cpu_percent_fast() -> float:
+    """MARK 100 R5: the status probe no longer blocks on CPU.
+
+    psutil.cpu_percent(interval=0.2) busy-waits 200 ms to build a delta window.
+    The first status read keeps one short blocking sample to prime psutil's
+    counters (an unprimed interval=None read returns 0.0, which would read as
+    an idle machine). Every later read is a dictionary lookup away: counters
+    were updated by the prime, so interval=None returns a real percentage and
+    costs microseconds. The status cache above already absorbs bursts; this
+    removes the 200 ms from the cache misses themselves.
+    """
+    global _CPU_PRIMED
+    if _CPU_PRIMED:
+        return psutil.cpu_percent(interval=None)
+    # The prime is worth 100 ms once per process; two threads racing here only
+    # risk paying it twice, never a wrong reading, so no lock is spent on it.
+    value = psutil.cpu_percent(interval=0.1)
+    _CPU_PRIMED = True
+    return value
+
+
 def _compute_system_status() -> dict:
     """Snapshot of current system metrics for the system_status tool."""
-    cpu  = psutil.cpu_percent(interval=0.2)
+    cpu  = _cpu_percent_fast()
     ram  = psutil.virtual_memory()
-    temp = _get_cpu_temp()
-    gpu  = _get_gpu_usage()
+    temp = _cached_probe("cpu_temp", _get_cpu_temp)
+    gpu  = _cached_probe("gpu_usage", _get_gpu_usage)
 
     boot_time   = psutil.boot_time()
     uptime_secs = time.time() - boot_time
@@ -191,8 +252,8 @@ class SystemMonitor:
         try:
             cpu  = psutil.cpu_percent(interval=None)
             ram  = psutil.virtual_memory().percent
-            temp = _get_cpu_temp()
-            gpu  = _get_gpu_usage()
+            temp = _cached_probe("cpu_temp", _get_cpu_temp)
+            gpu  = _cached_probe("gpu_usage", _get_gpu_usage)
         except Exception:
             return None
 
