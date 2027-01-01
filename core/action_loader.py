@@ -224,11 +224,21 @@ def discover_actions(actions_dir: Path, reserved_names: set[str] | None = None,
     skipped — they NEVER raise out of this function.
     """
     reserved = reserved_names or set()
-    actions_dir.mkdir(parents=True, exist_ok=True)
     valid: dict[str, ActionRecord] = {}
     all_records: list[ActionRecord] = []
 
-    files = sorted(actions_dir.glob("*.py"), key=lambda p: p.name)  # deterministic order
+    try:
+        actions_dir.mkdir(parents=True, exist_ok=True)
+        files = sorted(actions_dir.glob("*.py"), key=lambda p: p.name)
+    except OSError as e:
+        message = f"Action discovery failed for '{actions_dir}': {type(e).__name__}: {e}"
+        logger(message)
+        registry = ActionRegistry({}, logger)
+        registry._all_records = [
+            ActionRecord(name="action_discovery", file=str(actions_dir), error=message)
+        ]
+        return registry
+
     for path in files:
         if path.name.startswith("_"):
             continue

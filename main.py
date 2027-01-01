@@ -690,10 +690,15 @@ class JarvisLive:
         # File-backed tools: every actions/*.py with a TOOL dict, discovered the
         # same way plugins are. Reserved names = the inline tools above, so an
         # action can never shadow one.
+        def _log_action_discovery(msg: str) -> None:
+            print(f"[Actions] {msg}")
+            if msg.startswith(("Action rejected:", "Action discovery failed")):
+                self.ui.write_log(f"ERR: {msg}")
+
         self._action_registry = discover_actions(
             actions_dir=_base_dir / "actions",
             reserved_names=_inline_names,
-            logger=lambda msg: print(f"[Actions] {msg}"),
+            logger=_log_action_discovery,
         )
 
         # Plugins must not collide with either an inline tool or a discovered action.

@@ -37,9 +37,9 @@ _REFERENCE_TEXT_EXTENSIONS = {
     ".txt", ".xml", ".yaml", ".yml",
 }
 _PROJECT_SOURCE_EXTENSIONS = {
-    ".c", ".cpp", ".cs", ".go", ".h", ".hpp", ".java", ".js", ".jsx",
-    ".kt", ".php", ".py", ".rb", ".rs", ".sh", ".sql", ".swift", ".ts",
-    ".tsx",
+    ".c", ".cpp", ".cs", ".css", ".go", ".h", ".hpp", ".html", ".java",
+    ".js", ".jsx", ".kt", ".php", ".py", ".rb", ".rs", ".sh", ".sql",
+    ".swift", ".ts", ".tsx",
 }
 _REFERENCE_IMAGE_EXTENSIONS = {
     ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp",
@@ -85,7 +85,8 @@ def _multimodal_contents(prompt: str, image_parts: list) -> str | list:
 
 
 def _reference_inputs(paths: list[str], project_dir: Path | None = None,
-                      player=None) -> tuple[str, list]:
+                      player=None,
+                      included_project_texts: set[str] | None = None) -> tuple[str, list]:
     """Load a small, safe set of user-selected text and visual references."""
     from core.code_checks import Protection
 
@@ -122,7 +123,8 @@ def _reference_inputs(paths: list[str], project_dir: Path | None = None,
             if reason:
                 _log(player, f"Skipped protected reference '{name}'.")
                 continue
-            if relative and suffix in _REFERENCE_TEXT_EXTENSIONS:
+            if (relative and suffix in _REFERENCE_TEXT_EXTENSIONS
+                    and relative in (included_project_texts or ())):
                 _log(player, f"Skipped '{name}'; it is already included in the project scan.")
                 continue
 
@@ -1493,13 +1495,13 @@ def _improve_folder(folder: Path, instruction: str, player=None,
     who = provider.partition("@")[2] or provider or "the background-request models"
     _log(player, f"Improving '{folder.name}' with {who}…")
 
-    reference_context, image_parts = _reference_inputs(
-        reference_paths or [], project_dir=folder, player=player)
-    if reference_context or image_parts:
-        _log(player, f"Loaded {len(image_parts)} image and text references.")
-
     _update("reading")
     tree, texts, outlines = _scan(folder)
+    reference_context, image_parts = _reference_inputs(
+        reference_paths or [], project_dir=folder, player=player,
+        included_project_texts=set(texts))
+    if reference_context or image_parts:
+        _log(player, f"Loaded {len(image_parts)} image and text references.")
     if not texts and not (reference_context or image_parts):
         return f"I found no readable source files in '{folder.name}', sir."
     _log(player, f"Read {len(texts)} of {len(tree)} files"
@@ -1853,11 +1855,11 @@ def dev_agent(
     uploaded_files = [str(path) for path in uploaded_files if isinstance(path, str)]
     if mode == "status":
         return _status_report()
-    if uploaded_files:
+    if not folder and mode != "build" and uploaded_files:
         inferred, problem = _uploaded_project_root(uploaded_files)
         if problem:
             return problem
-        if not folder and mode != "build" and inferred:
+        if inferred:
             folder = str(inferred)
             mode = "improve"
     if mode == "improve" or (folder and mode != "build"):
